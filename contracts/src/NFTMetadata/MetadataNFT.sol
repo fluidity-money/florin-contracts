@@ -5,7 +5,6 @@ import "Solady/utils/SSTORE2.sol";
 import "./utils/JSON.sol";
 
 import "./utils/baseSVG.sol";
-import "./utils/bauhaus.sol";
 
 import "openzeppelin-contracts/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 
@@ -49,12 +48,7 @@ contract MetadataNFT is IMetadataNFT {
 
     function renderSVGImage(TroveData memory _troveData) internal view returns (string memory) {
         return svg._svg(
-            baseSVG._svgProps(),
-            string.concat(
-                baseSVG._baseElements(assetReader),
-                bauhaus._bauhaus(IERC20Metadata(_troveData._collToken).symbol(), _troveData._tokenId),
-                dynamicTextComponents(_troveData)
-            )
+            baseSVG._svgProps(), string.concat(baseSVG._baseElements(assetReader), dynamicTextComponents(_troveData))
         );
     }
 
@@ -84,7 +78,9 @@ contract MetadataNFT is IMetadataNFT {
         return string.concat(
             baseSVG._formattedIdEl(id),
             baseSVG._formattedAddressEl(_troveData._owner),
-            baseSVG._collLogo(IERC20Metadata(_troveData._collToken).symbol(), assetReader),
+            baseSVG._unitEls(
+                IERC20Metadata(_troveData._collToken).symbol(), IERC20Metadata(_troveData._boldToken).symbol()
+            ),
             baseSVG._statusEl(_status2Str(_troveData._status)),
             baseSVG._dynamicTextEls(_troveData._debtAmount, _troveData._collAmount, _troveData._interestRate)
         );

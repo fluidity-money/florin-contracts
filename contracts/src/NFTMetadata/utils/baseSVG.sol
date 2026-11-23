@@ -6,15 +6,16 @@ import {utils, LibString, numUtils} from "./Utils.sol";
 import "./FixedAssets.sol";
 
 library baseSVG {
-    string constant GEIST = 'style="font-family: Geist" ';
-    string constant DARK_BLUE = "#121B44";
-    string constant STOIC_WHITE = "#DEE4FB";
+    string constant GEIST = 'style="font-family: Geist, sans-serif" ';
+    string constant FLORIN_GREEN = "#0f3d2e";
+    string constant INK = "#eeeeee";
+    string constant SOFT = "#a9c9b6";
 
     function _svgProps() internal pure returns (string memory) {
         return string.concat(
             svg.prop("width", "300"),
-            svg.prop("height", "484"),
-            svg.prop("viewBox", "0 0 300 484"),
+            svg.prop("height", "244"),
+            svg.prop("viewBox", "0 0 300 244"),
             svg.prop("style", "background:none")
         );
     }
@@ -23,15 +24,16 @@ library baseSVG {
         return string.concat(
             svg.rect(
                 string.concat(
-                    svg.prop("fill", DARK_BLUE),
+                    svg.prop("fill", FLORIN_GREEN),
                     svg.prop("rx", "8"),
                     svg.prop("width", "300"),
-                    svg.prop("height", "484")
+                    svg.prop("height", "244")
                 )
             ),
             _styles(_assetReader),
-            _leverageLogo(),
-            _boldLogo(_assetReader),
+            _florinLogo(),
+            _divider("56"),
+            _divider("196"),
             _staticTextEls()
         );
     }
@@ -48,87 +50,79 @@ library baseSVG {
         );
     }
 
-    function _leverageLogo() internal pure returns (string memory) {
-        return string.concat(
-            svg.path(
-                "M20.2 31.2C19.1 32.4 17.6 33 16 33L16 21C17.6 21 19.1 21.6 20.2 22.7C21.4 23.9 22 25.4 22 27C22 28.6 21.4 30.1 20.2 31.2Z",
-                svg.prop("fill", STOIC_WHITE)
-            ),
-            svg.path(
-                "M22 27C22 25.4 22.6 23.9 23.8 22.7C25 21.6 26.4 21 28 21V33C26.4 33 25 32.4 24 31.2C22.6 30.1 22 28.6 22 27Z",
-                svg.prop("fill", STOIC_WHITE)
-            )
-        );
-    }
-
-    function _boldLogo(FixedAssetReader _assetReader) internal view returns (string memory) {
+    function _florinLogo() internal pure returns (string memory) {
         return svg.el(
-            "image",
+            "svg",
             string.concat(
-                svg.prop("x", "264"),
-                svg.prop("y", "373.5"),
-                svg.prop("width", "20"),
-                svg.prop("height", "20"),
-                svg.prop(
-                    "href",
-                    string.concat("data:image/svg+xml;base64,", _assetReader.readAsset(bytes4(keccak256("BOLD"))))
+                svg.prop("x", "16"),
+                svg.prop("y", "20"),
+                svg.prop("width", "18"),
+                svg.prop("height", "21"),
+                svg.prop("viewBox", "0 0 687 793"),
+                svg.prop("fill", INK)
+            ),
+            string.concat(
+                svg.path(
+                    "M0 339H88A150 150 0 0 1 238 489V578H0ZM687 339V578H449V489A150 150 0 0 1 599 339ZM224 554H463V793H224Z"
+                ),
+                svg.rect(
+                    string.concat(
+                        svg.prop("x", "224"),
+                        svg.prop("y", "21"),
+                        svg.prop("width", "239"),
+                        svg.prop("height", "239"),
+                        svg.prop("rx", "68"),
+                        svg.prop("transform", "rotate(45 343.5 140.5)")
+                    )
                 )
             )
         );
     }
 
+    function _divider(string memory _y) internal pure returns (string memory) {
+        return svg.line(
+            string.concat(
+                svg.prop("x1", "16"),
+                svg.prop("x2", "284"),
+                svg.prop("y1", _y),
+                svg.prop("y2", _y),
+                svg.prop("stroke", SOFT),
+                svg.prop("stroke-opacity", "0.3")
+            )
+        );
+    }
+
+    function _labelEl(string memory _label, string memory _y) internal pure returns (string memory) {
+        return svg.text(
+            string.concat(
+                GEIST, svg.prop("x", "16"), svg.prop("y", _y), svg.prop("font-size", "14"), svg.prop("fill", SOFT)
+            ),
+            _label
+        );
+    }
+
+    function _unitEl(string memory _unit, string memory _y) internal pure returns (string memory) {
+        return svg.text(
+            string.concat(
+                GEIST,
+                svg.prop("text-anchor", "end"),
+                svg.prop("x", "284"),
+                svg.prop("y", _y),
+                svg.prop("font-size", "11"),
+                svg.prop("letter-spacing", "0.44"),
+                svg.prop("fill", SOFT)
+            ),
+            _unit
+        );
+    }
+
     function _staticTextEls() internal pure returns (string memory) {
         return string.concat(
-            svg.text(
-                string.concat(
-                    GEIST,
-                    svg.prop("x", "16"),
-                    svg.prop("y", "358"),
-                    svg.prop("font-size", "14"),
-                    svg.prop("fill", "white")
-                ),
-                "Collateral"
-            ),
-            svg.text(
-                string.concat(
-                    GEIST,
-                    svg.prop("x", "16"),
-                    svg.prop("y", "389"),
-                    svg.prop("font-size", "14"),
-                    svg.prop("fill", "white")
-                ),
-                "Debt"
-            ),
-            svg.text(
-                string.concat(
-                    GEIST,
-                    svg.prop("x", "16"),
-                    svg.prop("y", "420"),
-                    svg.prop("font-size", "14"),
-                    svg.prop("fill", "white")
-                ),
-                "Interest Rate"
-            ),
-            svg.text(
-                string.concat(
-                    GEIST,
-                    svg.prop("x", "265"),
-                    svg.prop("y", "422"),
-                    svg.prop("font-size", "20"),
-                    svg.prop("fill", "white")
-                ),
-                "%"
-            ),
-            svg.text(
-                string.concat(
-                    GEIST,
-                    svg.prop("x", "16"),
-                    svg.prop("y", "462"),
-                    svg.prop("font-size", "14"),
-                    svg.prop("fill", "white")
-                ),
-                "Owner"
-            )
+            _labelEl("Collateral", "100"),
+            _labelEl("Debt", "138"),
+            _labelEl("Interest Rate", "176"),
+            _unitEl("%", "176"),
+            _labelEl("Owner", "222")
         );
     }
 
@@ -140,7 +134,7 @@ library baseSVG {
                 svg.prop("x", LibString.toString(_x)),
                 svg.prop("y", LibString.toString(_y)),
                 svg.prop("font-size", "20"),
-                svg.prop("fill", "white")
+                svg.prop("fill", INK)
             ),
             _value
         );
@@ -152,9 +146,9 @@ library baseSVG {
                 GEIST,
                 svg.prop("text-anchor", "end"),
                 svg.prop("x", "284"),
-                svg.prop("y", "33"),
+                svg.prop("y", "36"),
                 svg.prop("font-size", "14"),
-                svg.prop("fill", "white")
+                svg.prop("fill", INK)
             ),
             _id
         );
@@ -166,9 +160,9 @@ library baseSVG {
                 GEIST,
                 svg.prop("text-anchor", "end"),
                 svg.prop("x", "284"),
-                svg.prop("y", "462"),
+                svg.prop("y", "222"),
                 svg.prop("font-size", "14"),
-                svg.prop("fill", "white")
+                svg.prop("fill", INK)
             ),
             string.concat(
                 LibString.slice(LibString.toHexStringChecksummed(_address), 0, 6),
@@ -178,28 +172,15 @@ library baseSVG {
         );
     }
 
-    function _collLogo(string memory _collName, FixedAssetReader _assetReader) internal view returns (string memory) {
-        return svg.el(
-            "image",
-            string.concat(
-                svg.prop("x", "264"),
-                svg.prop("y", "342.5"),
-                svg.prop("width", "20"),
-                svg.prop("height", "20"),
-                svg.prop(
-                    "href",
-                    string.concat(
-                        "data:image/svg+xml;base64,", _assetReader.readAsset(bytes4(keccak256(bytes(_collName))))
-                    )
-                )
-            )
-        );
+    // Token symbols as text units, so collateral without a stored logo still renders.
+    function _unitEls(string memory _collSymbol, string memory _debtSymbol) internal pure returns (string memory) {
+        return string.concat(_unitEl(_collSymbol, "100"), _unitEl(_debtSymbol, "138"));
     }
 
     function _statusEl(string memory _status) internal pure returns (string memory) {
         return svg.text(
             string.concat(
-                GEIST, svg.prop("x", "40"), svg.prop("y", "33"), svg.prop("font-size", "14"), svg.prop("fill", "white")
+                GEIST, svg.prop("x", "42"), svg.prop("y", "36"), svg.prop("font-size", "14"), svg.prop("fill", INK)
             ),
             _status
         );
@@ -211,9 +192,9 @@ library baseSVG {
         returns (string memory)
     {
         return string.concat(
-            _formattedDynamicEl(numUtils.toLocaleString(_coll, 18, 4), 256, 360),
-            _formattedDynamicEl(numUtils.toLocaleString(_debt, 18, 2), 256, 391),
-            _formattedDynamicEl(numUtils.toLocaleString(_annualInterestRate, 16, 2), 256, 422)
+            _formattedDynamicEl(numUtils.toLocaleString(_coll, 18, 4), 238, 100),
+            _formattedDynamicEl(numUtils.toLocaleString(_debt, 18, 2), 238, 138),
+            _formattedDynamicEl(numUtils.toLocaleString(_annualInterestRate, 16, 2), 238, 176)
         );
     }
 }
