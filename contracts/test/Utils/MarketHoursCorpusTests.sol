@@ -2,7 +2,7 @@
 pragma solidity 0.8.24;
 
 import "../StockPauseOperations.t.sol";
-import {packUSMarketHours2027} from "script/EncodeMarketHours.s.sol";
+import {packUSMarketHours2026, packUSMarketHours2027} from "script/EncodeMarketHours.s.sol";
 
 // Exposes production DST logic: market closures on transition Sundays would
 // otherwise mask an incorrect transition hour.
@@ -17,6 +17,16 @@ contract CalendarFeedHarness is SPYPriceFeed {
 }
 
 abstract contract CalendarCorpus {
+    function _marketHours() internal pure returns (uint256 word, HolidayWord[] memory holidays) {
+        (uint256 word2026, HolidayWord[] memory holidays2026) = packUSMarketHours2026();
+        (word, holidays) = packUSMarketHours2027();
+        require(word == word2026);
+        HolidayWord[] memory combined = new HolidayWord[](holidays2026.length + holidays.length);
+        for (uint256 i; i < holidays2026.length; ++i) combined[i] = holidays2026[i];
+        for (uint256 i; i < holidays.length; ++i) combined[holidays2026.length + i] = holidays[i];
+        return (word, combined);
+    }
+
     // Generated records are big-endian (uint64 start, uint64 end, uint8 expected),
     // with [start,end) bounds. Expected means OPEN for market data, DST for DST data.
     function marketCorpus() internal pure virtual returns (bytes memory);
@@ -41,16 +51,17 @@ abstract contract CalendarCorpus {
 abstract contract MarketHoursCorpusTests is Test, CalendarCorpus {
     CalendarFeedHarness internal feed;
     CalendarFeedHarness internal fixedFeed;
+    ChainlinkOracleMock internal oracle;
     OperationsStockPauseSignal internal stock;
 
     function setUp() public {
-        vm.warp(1793638800);
-        ChainlinkOracleMock oracle = new ChainlinkOracleMock();
+        vm.warp(1767027600); // 2025-12-29 noon New York, before either calendar year
+        oracle = new ChainlinkOracleMock();
         oracle.setDecimals(8);
         oracle.setPrice(2000e8);
         ChainlinkOracleMock sequencer = new ChainlinkOracleMock();
         stock = new OperationsStockPauseSignal();
-        (uint256 word, HolidayWord[] memory holidays) = packUSMarketHours2027();
+        (uint256 word, HolidayWord[] memory holidays) = _marketHours();
         feed = new CalendarFeedHarness(address(oracle), address(stock), address(sequencer), word, holidays);
         fixedFeed = new CalendarFeedHarness(
             address(oracle), address(stock), address(sequencer), word | (uint256(1) << 84), holidays
@@ -70,8 +81,11 @@ abstract contract MarketHoursCorpusTests is Test, CalendarCorpus {
     function testFuzz_marketRanges(uint256 rangeSeed, uint256 secondSeed, bool tokenPaused) public {
         (uint256 ts, bool open) = _sample(marketCorpus(), rangeSeed, secondSeed);
         vm.warp(ts);
+        // Open markets publish now; closed markets retain an earlier observation.
+        oracle.setUpdatedAt(open ? block.timestamp : block.timestamp - 1);
         stock.setPaused(tokenPaused);
         assertEq(feed.isStockMarketNonMarketHours(ts), !open, "calendar");
+        feed.fetchPriceNoPauseCheck(); // Refresh the feed's cached observation timestamp.
         assertEq(feed.isStockPaused(), !open || tokenPaused, "combined pause");
         OracleAnswer memory answer = feed.fetchPrice();
         assertEq(answer.stockPaused, !open || tokenPaused, "fetchPrice pause");
@@ -148,11 +162,15 @@ abstract contract MarketHoursCorpusTests is Test, CalendarCorpus {
 }
 
 abstract contract MarketHoursOperationsCorpusTests is StockPauseOperationsSetup, CalendarCorpus {
+    function _setupTime() internal pure override returns (uint256) {
+        return 1767027600; // 2025-12-29 noon New York, before either calendar year
+    }
+
     function setUp() public override {
         super.setUp();
         // Replace the matrix fixture's deliberately short working day with the
         // real deployment schedule. All protocol contracts still use the bridge.
-        (uint256 word, HolidayWord[] memory holidays) = packUSMarketHours2027();
+        (uint256 word, HolidayWord[] memory holidays) = _marketHours();
         ChainlinkOracleMock sequencer = new ChainlinkOracleMock();
         stockFeed = new SPYPriceFeed(
             address(oracle), address(borrowerOperations), address(stock), address(sequencer), word, holidays, address(0)
@@ -164,8 +182,11 @@ abstract contract MarketHoursOperationsCorpusTests is StockPauseOperationsSetup,
         bytes memory data = marketCorpus();
         (uint256 start, uint256 end, bool open) = rangeAt(data, rangeSeed % (data.length / 17));
         vm.warp(start + secondSeed % (end - start));
+        // Open markets publish now; closed markets retain an earlier observation.
+        oracle.setUpdatedAt(open ? block.timestamp : block.timestamp - 1);
         stock.setPaused(tokenPaused);
         bool paused = !open || tokenPaused;
+        stockFeed.fetchPriceNoPauseCheck();
         assertEq(stockFeed.isStockPaused(), paused);
         vm.startPrank(C);
         if (paused) vm.expectRevert(BorrowerOperations.StockPaused.selector);

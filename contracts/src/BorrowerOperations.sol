@@ -509,12 +509,15 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
 
         TroveChange memory troveChange;
         _initTroveChange(troveChange, _collChange, _isCollIncrease, _boldChange, _isDebtIncrease);
+
         _adjustTrove(
             troveManagerCached,
             _troveId,
             troveChange,
             _maxUpfrontFee,
-            false // Zombie reactivation is never allowed while stock trading is paused.
+            // We allow the stock to be paused if the collateral is not being
+            // decreased and if the debt is not being decreased:
+            !_isCollIncrease && !_isDebtIncrease
         );
 
         troveManagerCached.setTroveStatusToActive(_troveId);

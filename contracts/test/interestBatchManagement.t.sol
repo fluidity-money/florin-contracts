@@ -120,8 +120,9 @@ contract InterestBatchManagementTest is DevTestSetup {
         // Open trove
         uint256 troveId = openTroveNoHints100pct(A, 100e18, 5000e18, 5e16);
 
-        // Redeem from trove
-        redeem(A, 4000e18);
+        // Redeem below MIN_DEBT, accounting for the upfront fee.
+        redeem(A, troveManager.getTroveEntireDebt(troveId) - MIN_DEBT / 2);
+        assertTrue(troveManager.checkTroveIsZombie(troveId), "A trove should be zombie");
 
         // Try to set interest batch manager
         vm.startPrank(A);
@@ -750,8 +751,8 @@ contract InterestBatchManagementTest is DevTestSetup {
         assertEq(sortedTroves.contains(ATroveId), true, "SortedTroves should have trove A ");
         assertEq(sortedTroves.isBatchedNode(ATroveId), true, "A should be batched in SortedTroves");
 
-        // redeem from A
-        redeem(A, 500e18);
+        // Redeem below MIN_DEBT, leaving debt that interest can grow back above the minimum.
+        redeem(A, troveManager.getTroveEntireDebt(ATroveId) - MIN_DEBT / 2);
 
         // Check A is zombie
         assertEq(uint8(troveManager.getTroveStatus(ATroveId)), uint8(ITroveManager.Status.zombie));
@@ -1280,11 +1281,12 @@ contract InterestBatchManagementTest is DevTestSetup {
 
         vm.warp(block.timestamp + 10 days);
 
-        // C redeems and makes A zombie
-        redeem(C, 1000e18);
+        // C redeems below MIN_DEBT, accounting for upfront fees and accrued interest.
+        redeem(C, troveManager.getTroveEntireDebt(troveId) - MIN_DEBT / 2);
+        assertTrue(troveManager.checkTroveIsZombie(troveId), "A trove should be zombie");
 
         // A adjusts back to normal
-        adjustZombieTrove(A, troveId, 0, false, 1000e18, true);
+        adjustZombieTrove(A, troveId, 0, false, MIN_DEBT, true);
 
         assertEq(borrowerOperations.interestBatchManagerOf(troveId), B, "A should be in batch (BO)");
         (,,,,,,,, address tmBatchManagerAddress,) = troveManager.Troves(troveId);

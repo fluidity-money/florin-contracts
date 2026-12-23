@@ -7,6 +7,7 @@ import "src/PriceFeeds/SPYPriceFeed.sol";
 
 contract OperationsStockPauseSignal {
     bool public paused;
+    bool public oraclePaused;
 
     function setPaused(bool value) external {
         paused = value;
@@ -28,11 +29,11 @@ contract OperationsFeedBridge {
         return feed.fetchRedemptionPrice();
     }
 
-    function fetchPriceNoPauseCheck() external returns (uint256, bool) {
+    function fetchPriceNoPauseCheck() external returns (uint256, uint256, bool) {
         return feed.fetchPriceNoPauseCheck();
     }
 
-    function fetchRedemptionPriceNoPauseCheck() external returns (uint256, bool) {
+    function fetchRedemptionPriceNoPauseCheck() external returns (uint256, uint256, bool) {
         return feed.fetchRedemptionPriceNoPauseCheck();
     }
 
@@ -54,12 +55,17 @@ abstract contract StockPauseOperationsSetup is DevTestSetup {
     uint256 internal aId;
     uint256 internal bId;
 
+    function _setupTime() internal pure virtual returns (uint256) {
+        return OPEN_TIME;
+    }
+
     function setUp() public virtual override {
         super.setUp();
-        vm.warp(OPEN_TIME);
+        vm.warp(_setupTime());
         oracle = new ChainlinkOracleMock();
         oracle.setDecimals(8);
         oracle.setPrice(2000e8);
+        oracle.setUpdatedAt(block.timestamp);
         ChainlinkOracleMock sequencer = new ChainlinkOracleMock(); // status 0: up
         stock = new OperationsStockPauseSignal();
         uint256 hoursWord;
@@ -104,6 +110,7 @@ abstract contract StockPauseOperationsSetup is DevTestSetup {
         // Move forward, never backwards: same market time the following Monday.
         vm.warp(OPEN_TIME + ((block.timestamp - OPEN_TIME) / 7 days + 1) * 7 days);
         stock.setPaused(false);
+        oracle.setUpdatedAt(block.timestamp);
         assertFalse(stockFeed.isStockPaused());
     }
 

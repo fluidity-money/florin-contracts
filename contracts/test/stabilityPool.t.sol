@@ -2370,12 +2370,16 @@ contract SPTest is DevTestSetup {
         );
 
         uint256 collToOffset = vars.collBBefore * liqDebtOffset / vars.debtBBefore;
-        // For < 400 units of LST collateral, collGasComp = 0.0375 WETH + 0.5% * coll.
-        // We only need the Trove's component here.
-        vars.collGasComp = collToOffset / 200;
+        // These collateral amounts are below the gas compensation cap.
+        // The fixed ETH_GAS_COMPENSATION is added separately below.
+        vars.collGasComp = collToOffset / COLL_GAS_COMPENSATION_DIVISOR;
 
         // Check C's total WETH balance increased by the total gas comp
-        assertEq(collToken.balanceOf(C), vars.collCBefore + vars.collGasComp + 375e14, "Incorrect coll increase C");
+        assertEq(
+            collToken.balanceOf(C),
+            vars.collCBefore + vars.collGasComp + ETH_GAS_COMPENSATION,
+            "Incorrect coll increase C"
+        );
 
         // Check SP Coll has increased.  Expect no coll surplus for Trove owner, given massive price decrease
         vars.spCollBalAfter = stabilityPool.getCollBalance();
@@ -2586,12 +2590,12 @@ contract SPTest is DevTestSetup {
         // Check coll redistribution is correct
 
         uint256 collToOffset = vars.collBBefore * liqDebtOffset / vars.debtBBefore;
-        // For < 400 units of LST collateral, collGasComp = 0.0375 WETH + 0.5% * coll.
-        // We only need the Trove's component here.
-        vars.collGasComp = collToOffset / 200;
+        // These collateral amounts are below the gas compensation cap.
+        // The fixed ETH_GAS_COMPENSATION is added separately below.
+        vars.collGasComp = collToOffset / COLL_GAS_COMPENSATION_DIVISOR;
 
         // Check C's total WETH balance increased by the total gas comp
-        assertEq(collToken.balanceOf(C), vars.collCBefore + vars.collGasComp + 375e14);
+        assertEq(collToken.balanceOf(C), vars.collCBefore + vars.collGasComp + ETH_GAS_COMPENSATION);
 
         // Check SP Coll has increased.  Expect no coll surplus for Trove owner, given massive price decrease
         vars.spCollBalAfter = stabilityPool.getCollBalance();

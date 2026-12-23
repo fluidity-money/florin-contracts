@@ -50,6 +50,9 @@ contract RedemptionHelper is IRedemptionHelper, Ownable {
 
     function addAddressesRegistry(IAddressesRegistry _addressesRegistry) external onlyOwner {
         require(address(0) != address(_addressesRegistry), "Invalid AddressesRegistry");
+        uint256 index = addresses.length;
+        require(index < numBranches(), "No unregistered collateral branch");
+        require(collateralRegistry.getTroveManager(index) == _addressesRegistry.troveManager(), "TroveManager mismatch");
         addresses.push(_addressesRegistry);
         emit AddressesRegistryAdded(_addressesRegistry);
     }
@@ -65,8 +68,9 @@ contract RedemptionHelper is IRedemptionHelper, Ownable {
 
         // First priority: proportional to unbacked debt
         for (uint256 i = 0; i < numBranches_; ++i) {
-            branch[i].troveManager = address(addresses[i].troveManager());
-            branch[i].sortedTroves = address(addresses[i].sortedTroves());
+            ITroveManager troveManager = collateralRegistry.getTroveManager(i);
+            branch[i].troveManager = address(troveManager);
+            branch[i].sortedTroves = address(troveManager.sortedTroves());
             (branch[i].proportion, branch[i].price, branch[i].redeemable) =
                 ITroveManager(branch[i].troveManager).getUnbackedPortionPriceAndRedeemability();
             if (branch[i].redeemable) totalProportions += branch[i].proportion;
@@ -151,7 +155,8 @@ contract RedemptionHelper is IRedemptionHelper, Ownable {
 
         for (uint256 i = 0; i < numBranches_; ++i) {
             if (branch[i].redeemable && branch[i].proportion > 0) {
-                (uint256 redemptionPrice,) = addresses[i].priceFeed().fetchRedemptionPriceNoPauseCheck();
+                require(i < addresses.length, "Missing branch AddressesRegistry");
+                (uint256 redemptionPrice,,) = addresses[i].priceFeed().fetchRedemptionPriceNoPauseCheck();
                 redeemed[i].bold = truncatedBold * branch[i].proportion / totalProportions;
                 redeemed[i].coll = redeemed[i].bold * (DECIMAL_PRECISION - feePct) / redemptionPrice;
             }
@@ -167,7 +172,7 @@ contract RedemptionHelper is IRedemptionHelper, Ownable {
         require(_bold > 0, "Redeemed amount must be non-zero");
 
         uint numBranches_ = numBranches();
-        require(_minCollRedeemed.length == numBranches_, "Wrong _minCollRedeemed length");
+        require(_minCollRedeemed.length <= numBranches_, "Wrong _minCollRedeemed length");
 
         RedemptionContext[] memory branch = new RedemptionContext[](numBranches_);
 
@@ -183,7 +188,10 @@ contract RedemptionHelper is IRedemptionHelper, Ownable {
 
         for (uint256 i = 0; i < numBranches_; ++i) {
             uint256 collRedeemed = branch[i].collToken.balanceOf(address(this)) - branch[i].collBalanceBefore;
-            require(collRedeemed >= _minCollRedeemed[i], "Insufficient collateral redeemed");
+            // Branches added after the quote have no specified minimum, but are still transferred.
+            if (i < _minCollRedeemed.length) {
+                require(collRedeemed >= _minCollRedeemed[i], "Insufficient collateral redeemed");
+            }
             if (collRedeemed > 0) branch[i].collToken.safeTransfer(msg.sender, collRedeemed);
         }
 

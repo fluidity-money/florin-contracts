@@ -8,8 +8,6 @@ import "../BorrowerOperations.sol";
 // import "forge-std/console2.sol";
 
 abstract contract RobinhoodPriceFeedBase is IMainnetPriceFeed {
-    uint256 constant public SEQUENCER_GRACE_SECS = 24 hours;
-
     // Determines where the PriceFeed sources data from. Possible states:
     // - primary: Uses the primary price calculation, which depends on the specific feed
     // - lastGoodPrice: the last good price recorded by this PriceFeed.
@@ -17,8 +15,6 @@ abstract contract RobinhoodPriceFeedBase is IMainnetPriceFeed {
 
     // Last good price tracker for the derived USD price
     uint256 public lastGoodPrice;
-
-    AggregatorV3Interface public sequencerUptimeFeed;
 
     struct Oracle {
         AggregatorV3Interface aggregator;
@@ -28,6 +24,8 @@ abstract contract RobinhoodPriceFeedBase is IMainnetPriceFeed {
     struct ChainlinkResponse {
         uint80 roundId;
         int256 answer;
+        uint256 timestamp;
+        bool success;
     }
 
     error InsufficientGasForExternalCall();
@@ -38,38 +36,30 @@ abstract contract RobinhoodPriceFeedBase is IMainnetPriceFeed {
 
     IBorrowerOperations borrowerOperations;
 
-    constructor(address _ethUsdOracleAddress, address _borrowOperationsAddress, address _sequencerUptimeFeed) {
+    constructor(address _ethUsdOracleAddress, address _borrowOperationsAddress) {
         // Store ETH-USD oracle
         ethUsdOracle.aggregator = AggregatorV3Interface(_ethUsdOracleAddress);
         ethUsdOracle.decimals = ethUsdOracle.aggregator.decimals();
 
         borrowerOperations = IBorrowerOperations(_borrowOperationsAddress);
-        sequencerUptimeFeed = AggregatorV3Interface(_sequencerUptimeFeed);
 
         assert(ethUsdOracle.decimals == 8);
     }
 
-    function _isSequencerOffline() internal view returns (bool) {
-        (, int256 sequencerStatus, uint256 startedAt, , ) = sequencerUptimeFeed.latestRoundData();
-        bool sequencerDown = sequencerStatus != 0;
-        bool sequencerPastGracePeriod = block.timestamp - startedAt > SEQUENCER_GRACE_SECS;
-        return (sequencerDown && sequencerPastGracePeriod);
-    }
-
-    function _getOracleAnswer(Oracle memory _oracle) internal view returns (uint256, bool) {
+    function _getOracleAnswer(Oracle memory _oracle) internal view returns (uint256, uint256, bool) {
         ChainlinkResponse memory chainlinkResponse = _getCurrentChainlinkResponse(_oracle.aggregator);
 
         uint256 scaledPrice;
         bool oracleIsDown;
         // Check if the sequencer is operating before consulting the oracle
         // Check oracle is serving an up-to-date and sensible price. If not, shut down this collateral branch.
-        if (_isSequencerOffline() || !_isValidChainlinkPrice(chainlinkResponse)) {
+        if (!_isValidChainlinkPrice(chainlinkResponse)) {
             oracleIsDown = true;
         } else {
             scaledPrice = _scaleChainlinkPriceTo18decimals(chainlinkResponse.answer, _oracle.decimals);
         }
 
-        return (scaledPrice, oracleIsDown);
+        return (scaledPrice, chainlinkResponse.timestamp, oracleIsDown);
     }
 
     function _shutDownAndSwitchToLastGoodPrice(address _failedOracleAddr) internal returns (uint256) {
@@ -88,9 +78,28 @@ abstract contract RobinhoodPriceFeedBase is IMainnetPriceFeed {
         view
         returns (ChainlinkResponse memory chainlinkResponse)
     {
-        (uint80 roundId, int256 answer,, uint256 updatedAt,) = _aggregator.latestRoundData();
-        chainlinkResponse.roundId = roundId;
-        chainlinkResponse.answer = answer;
+        uint256 gasBefore = gasleft();
+
+        // Try to get latest price data:
+        try _aggregator.latestRoundData() returns (
+            uint80 roundId, int256 answer, uint256, /* startedAt */ uint256 updatedAt, uint80 /* answeredInRound */
+        ) {
+            // If call to Chainlink succeeds, return the response and success = true
+            chainlinkResponse.roundId = roundId;
+            chainlinkResponse.answer = answer;
+            chainlinkResponse.timestamp = updatedAt;
+            chainlinkResponse.success = true;
+
+            return chainlinkResponse;
+        } catch {
+            // Require that enough gas was provided to prevent an OOG revert in the call to Chainlink
+            // causing a shutdown. Instead, just revert. Slightly conservative, as it includes gas used
+            // in the check itself.
+            if (gasleft() <= gasBefore / 64) revert InsufficientGasForExternalCall();
+
+            // If call to Chainlink aggregator reverts, return a zero response with success = false
+            return chainlinkResponse;
+        }
     }
 
     // False if:
@@ -101,7 +110,7 @@ abstract contract RobinhoodPriceFeedBase is IMainnetPriceFeed {
         view
         returns (bool)
     {
-        return chainlinkResponse.answer > 0;
+        return chainlinkResponse.success && chainlinkResponse.answer > 0;
     }
 
     // Trust assumption: Chainlink won't change the decimal precision on any feed used in v2 after deployment

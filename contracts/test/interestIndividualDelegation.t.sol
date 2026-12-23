@@ -144,8 +144,8 @@ contract InterestIndividualDelegationTest is DevTestSetup {
 
         // Open trove
         uint256 troveId = openTroveNoHints100pct(A, 100e18, 5000e18, 5e16);
-        // Make trove zombie
-        redeem(A, 4000e18);
+        // Make trove zombie, accounting for the upfront fee.
+        redeem(A, troveManager.getTroveEntireDebt(troveId) - MIN_DEBT / 2);
         // Check A’s trove is zombie
         assertEq(troveManager.checkTroveIsZombie(troveId), true, "A trove should be zombie");
 

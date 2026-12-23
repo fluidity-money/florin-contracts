@@ -768,8 +768,6 @@ contract TroveManager is LiquityBase, ITroveManager, ITroveEvents {
     ) external override returns (uint256 _redeemedAmount) {
         _requireCallerIsCollateralRegistry();
 
-        _requireStockNotPaused();
-
         IActivePool activePoolCached = activePool;
         ISortedTroves sortedTrovesCached = sortedTroves;
 
@@ -1238,12 +1236,16 @@ contract TroveManager is LiquityBase, ITroveManager, ITroveEvents {
         uint256 spSize = stabilityPool.getTotalBoldDeposits();
         uint256 unbackedPortion = totalDebt > spSize ? totalDebt - spSize : 0;
 
-        (uint256 price,) = priceFeed.fetchPriceNoPauseCheck();
-        // It's redeemable if the TCR is above the shutdown threshold, and branch has not been shut down.
-        // Use the normal price for the TCR check.
-        bool redeemable = _getTCR(price) >= SCR && shutdownTime == 0;
+        OracleAnswer memory oracleAnswer = priceFeed.fetchPrice();
+        // It's redeemable if the TCR is above the shutdown threshold, the branch
+        // is not paused, and the branch has not been shut down . Use the normal
+        // price for the TCR check.
+        bool redeemable =
+            !oracleAnswer.stockPaused
+                && _getTCR(oracleAnswer.lastGoodPrice) >= SCR
+                && shutdownTime == 0;
 
-        return (unbackedPortion, price, redeemable);
+        return (unbackedPortion, oracleAnswer.lastGoodPrice, redeemable);
     }
 
     // --- Trove property setters, called by BorrowerOperations ---

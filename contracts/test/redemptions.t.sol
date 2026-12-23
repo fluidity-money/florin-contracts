@@ -501,8 +501,11 @@ contract Redemptions is DevTestSetup {
         // Check last Zombie trove pointer
         assertEq(troveManager.lastZombieTroveId(), troveIDs.B, "Wrong last zombie trove pointer before");
 
-        // Liquidate B
-        priceFeed.setPrice(priceFeed.getPrice() / 30);
+        // Set B's ICR just below the configured MCR, using its remaining zombie debt.
+        uint256 liquidationPrice = troveManager.getTroveEntireDebt(troveIDs.B) * (MCR - 0.01 ether)
+            / troveManager.getTroveEntireColl(troveIDs.B);
+        priceFeed.setPrice(liquidationPrice);
+        assertLt(troveManager.getCurrentICR(troveIDs.B, liquidationPrice), MCR);
         liquidate(A, troveIDs.B);
 
         // Check B is liquidated
@@ -520,7 +523,8 @@ contract Redemptions is DevTestSetup {
         // Trove to keep TCR high
         openTroveWithExactICRAndDebt(B, 0, 10 ether, 10_000 ether, 0.1 ether);
 
-        (uint256 trove1,) = openTroveWithExactICRAndDebt(A, 0, 1.1 ether, 2_000 ether, 0.01 ether); // ICR 110%
+        // Start at the configured minimum debt so the first redemption creates a zombie.
+        (uint256 trove1,) = openTroveWithExactICRAndDebt(A, 0, MCR, MIN_DEBT, 0.01 ether);
         openTroveWithExactICRAndDebt(A, 1, 1.5 ether, 4_000 ether, 0.02 ether); // ICR 150%
 
         redeem(A, 100 ether);

@@ -39,7 +39,7 @@ contract SideEffectFreeGetPriceHelper {
     }
 
     function throwPrice(IPriceFeed priceFeed) external {
-        (uint256 price,) = priceFeed.fetchPriceNoPauseCheck();
+        (uint256 price,,) = priceFeed.fetchPriceNoPauseCheck();
         _revert(abi.encode(price));
     }
 

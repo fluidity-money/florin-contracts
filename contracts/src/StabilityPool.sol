@@ -9,6 +9,7 @@ import "./Interfaces/IAddressesRegistry.sol";
 import "./Interfaces/IStabilityPoolEvents.sol";
 import "./Interfaces/ITroveManager.sol";
 import "./Interfaces/IBoldToken.sol";
+import "./Interfaces/IPriceFeed.sol";
 import "./Dependencies/LiquityBase.sol";
 
 /*
@@ -60,7 +61,7 @@ import "./Dependencies/LiquityBase.sol";
  *
  * A series of liquidations that nearly empty the Pool (and thus each multiply P by a very small number in range ]0,1[ ) may push P
  * to its 36 digit decimal limit, and round it to 0, when in fact the Pool hasn't been emptied: this would break deposit tracking.
- * 
+ *
  * P is stored at 36-digit precision as a uint. That is, a value of "1" is represented by a value of 1e36 in the code.
  *
  * So, to track P accurately, we use a scale factor: if a liquidation would cause P to decrease below 1e27,
@@ -219,6 +220,7 @@ contract StabilityPool is LiquityBase, IStabilityPool, IStabilityPoolEvents {
     // --- External Depositor Functions ---
 
     /*  provideToSP():
+    * - Checks if the Stock Token is paused under any circumstances.
     * - Calculates depositor's Coll gain
     * - Calculates the compounded deposit
     * - Increases deposit, and takes new snapshots of accumulators P and S
@@ -277,6 +279,7 @@ contract StabilityPool is LiquityBase, IStabilityPool, IStabilityPoolEvents {
     }
 
     /*  withdrawFromSP():
+    * - Checks if the Stock Token is paused under any circumstances.
     * - Calculates depositor's Coll gain
     * - Calculates the compounded deposit
     * - Sends the requested BOLD withdrawal to depositor

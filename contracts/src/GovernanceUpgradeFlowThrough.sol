@@ -3,6 +3,8 @@ pragma solidity 0.8.24;
 
 import {IERC1967} from "@openzeppelin/contracts/interfaces/IERC1967.sol";
 
+import {SPYPriceFeed} from "./PriceFeeds/SPYPriceFeed.sol";
+
 struct Execution {
     address target;
     bytes cd;
@@ -44,6 +46,8 @@ contract GovernanceUpgradeFlowThrough {
 
     address immutable public MULTISIG;
 
+    address immutable public EMERGENCY;
+
     /// @notice The current offset of the operation ringbuffer that we use.
     uint256 public operationOffset;
 
@@ -60,8 +64,16 @@ contract GovernanceUpgradeFlowThrough {
 
     event StorageWiped();
 
-    constructor(address _multisig) {
+    constructor(address _multisig, address _emergency) {
         MULTISIG = _multisig;
+        EMERGENCY = _emergency;
+    }
+
+    function executeEmergency(address _target, bytes calldata _cd) external {
+        bytes4 sel = bytes4(_cd[:4]);
+        require(sel == SPYPriceFeed.shutdown.selector, "not using the shutdown function");
+        (bool rc,) = _target.call(_cd);
+        require(rc, "call failed");
     }
 
     function queue(bytes32 _hash) external {
@@ -119,7 +131,6 @@ contract GovernanceUpgradeFlowThrough {
             address newImpl = _execution[i].newImpl;
             if (address(0) != newImpl) {
                 if (_execution[i].shouldWipe) {
-                    require(i == 0 && _execution.length == 1, "Only a single operation can wipe");
                     _wipeStorage();
                     emit StorageWiped();
                 }

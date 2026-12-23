@@ -15,17 +15,23 @@ struct HolidayWord {
     uint256 value;
 }
 
+uint256 constant SPY_STALENESS_THRESHOLD = 3 days;
+
 contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
     event HolidayWordUpdated(uint key, uint256 newValue);
     event StockMarketWordUpdated(uint256 word);
 
     uint256 public stockMarketHoursWord;
+    // Keys are NYSE-local days since the Unix epoch.
     mapping(uint => uint256) public holidayWords;
 
     StockTokenInterface public stockToken;
 
+    // Last timestamp of the price update.
+    uint256 public lastTimestampUpdate;
+
     constructor(address _ethUsdOracleAddress, address _borrowerOperationsAddress, address _stockToken, address _sequencerUptimeFeed, uint256 _stockMarketHoursWord, HolidayWord[] memory _holidayWords, address _governance)
-        RobinhoodPriceFeedBase(_ethUsdOracleAddress, _borrowerOperationsAddress, _sequencerUptimeFeed)
+        RobinhoodPriceFeedBase(_ethUsdOracleAddress, _borrowerOperationsAddress)
         Ownable(_governance)
     {
         require(_holidayWords.length > 0);
@@ -45,13 +51,13 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
         assert(priceSource == PriceSource.primary);
     }
 
-    function fetchPriceNoPauseCheck() public returns (uint256, bool) {
+    function fetchPriceNoPauseCheck() public returns (uint256 lastValue, uint256 timestamp, bool oracleDown) {
         // If branch is live and the primary oracle setup has been working, try to use it
         if (priceSource == PriceSource.primary) return _fetchPricePrimary();
 
         // Otherwise if branch is shut down and already using the lastGoodPrice, continue with it
         assert(priceSource == PriceSource.lastGoodPrice);
-        return (lastGoodPrice, false);
+        return (lastGoodPrice, block.timestamp, false);
     }
 
     function _isUsEasternDST(uint256 _ts, uint256 _word) internal pure returns (bool) {
@@ -86,7 +92,7 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
         // the mapping to see if the current day is a holiday by consulting its
         // word in a similar way of checking the hours that can be traded. We
         // normalise the timestamp to the local time of the NSYE. We also
-        // check if daylight savings time is even still happening.
+        // check if daylight savings time is happening.
 
         uint256 word = stockMarketHoursWord;
 
@@ -94,6 +100,15 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
 
         // Convert the timestamp to NYSE time:
         uint256 localTs = _ts - offset;
+
+        return _isStockMarketNonMarketHours(localTs, word, holidayWords[localTs / 1 days]);
+    }
+
+    function _isStockMarketNonMarketHours(
+        uint256 localTs,
+        uint256 word,
+        uint256 holiday
+    ) internal pure returns (bool) {
         uint256 day = ((localTs / 1 days) + 4) % 7;
         uint256 halfHour = (localTs % 1 days) / 30 minutes;
 
@@ -105,15 +120,29 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
             return true;
         }
 
-        (uint256 month, uint256 date) = _monthDayUTC(localTs);
-
-        uint256 holiday = holidayWords[(month << 5) | date];
         uint256 closedStart = holiday & 63;
         uint256 closedDuration = (holiday >> 6) & 63;
 
         return closedDuration != 0
             && halfHour >= closedStart
             && halfHour < closedStart + closedDuration;
+    }
+
+    function getLastStockMarketPausedTimestamp(uint256 _ts) public view returns (uint256) {
+        uint256 word = stockMarketHoursWord;
+        uint256 cachedDay = type(uint256).max;
+        uint256 holiday;
+        while (true) {
+            uint256 localTs = _ts - (_isUsEasternDST(_ts, word) ? 4 hours : 5 hours);
+            uint256 day = localTs / 1 days;
+            if (day != cachedDay) {
+                holiday = holidayWords[day];
+                cachedDay = day;
+            }
+            if (_isStockMarketNonMarketHours(localTs, word, holiday)) break;
+            _ts = (_ts / 30 minutes) * 30 minutes - 1;
+        }
+        return _ts;
     }
 
     function _monthDayUTC(uint256 _ts) internal pure returns (uint256 month, uint256 date) {
@@ -128,11 +157,21 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
         date = doy - (153 * mp + 2) / 5 + 1;
     }
 
-    // Is the stock market paused? Returns whether it's either trading
+    // @notice Report whether the stock token is reporting its paused, not whether
+    // the stock token is within market hours.
+    function isStockTokenPaused() public view returns (bool) {
+        return stockToken.paused() || stockToken.oraclePaused();
+    }
+
+    function wasPriceUpdatedSinceLastPause(uint256 _lastUpdatedTs) public view returns (bool) {
+        uint256 lastTs = getLastStockMarketPausedTimestamp(block.timestamp);
+        return _lastUpdatedTs >= lastTs;
+    }
+
+    // @notice Is the stock market paused? Returns whether it's either trading
     // outside market hours, or if the token reports its paused.
-    function isStockPaused() public view returns (bool) {
-        return isStockMarketNonMarketHours(block.timestamp)
-            || stockToken.paused();
+    function isStockPaused() external view returns (bool) {
+        return isStockTokenPaused() || !wasPriceUpdatedSinceLastPause(lastTimestampUpdate);
     }
 
     function updateHoliday(uint256 _holidayKey, uint256 _word) external onlyOwner {
@@ -141,33 +180,33 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
     }
 
     function updateHoursWord(uint256 _word) external onlyOwner {
+        require(_word != 0, "No zero holiday word");
         stockMarketHoursWord = _word;
         emit StockMarketWordUpdated(_word);
     }
 
     function fetchPrice() public returns (OracleAnswer memory oracleAnswer) {
-        // When we fetch the price, we allow the oracle to update the last price
-        // that was seen to keep it fully current. This might take place during a
-        // paused window (somehow?), but we could attribute this to a governance
-        // failure and assume the price is still current and good for us.
-
-         (oracleAnswer.lastGoodPrice, oracleAnswer.oracleDown) = fetchPriceNoPauseCheck();
-         if (isStockPaused()) {
+         (oracleAnswer.lastGoodPrice, oracleAnswer.timestamp, oracleAnswer.oracleDown) =
+             fetchPriceNoPauseCheck();
+         if (isStockTokenPaused()) {
              oracleAnswer.stockPaused = true;
-             oracleAnswer.lastGoodPrice = lastGoodPrice;
              return oracleAnswer;
          }
+        // We need to check here separately if we're just emerging from a pause, and if that's the case,
+        // we indicate externally that we're paused:
+        if (!wasPriceUpdatedSinceLastPause(oracleAnswer.timestamp)) {
+            oracleAnswer.stockPaused = true;
+            return oracleAnswer;
+        }
     }
 
     function shutdown() external onlyOwner {
         // Shut down the price feed by governance order if something has gone
-        // wrong (Chainlink maybe not reporting any more despite reporting
-        // sequencer uptime).
+        // wrong that we couldn't foresee.
         super._shutDownAndSwitchToLastGoodPrice(address(ethUsdOracle.aggregator));
     }
 
-    function fetchRedemptionPriceNoPauseCheck() public returns (uint256, bool) {
-        // Use same price for redemption as all other ops in WETH branch
+    function fetchRedemptionPriceNoPauseCheck() public returns (uint256 lastGoodPrice, uint256 timestamp, bool oracleDown) {
         return fetchPriceNoPauseCheck();
     }
 
@@ -177,19 +216,17 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
 
     //  _fetchPricePrimary returns:
     // - The price
+    // - The timestamp of the response
     // - A bool indicating whether a new oracle failure was detected in the call
-    function _fetchPricePrimary() internal returns (uint256, bool) {
+    function _fetchPricePrimary() internal returns (uint256 ethUsdPrice, uint256 timestamp, bool oracleDown) {
         assert(priceSource == PriceSource.primary);
 
-        (uint256 ethUsdPrice, bool ethUsdOracleDown) = _getOracleAnswer(ethUsdOracle);
+        (ethUsdPrice, timestamp, oracleDown) = _getOracleAnswer(ethUsdOracle);
 
-        // If the ETH-USD Chainlink response was invalid in this transaction,
-        // return the last good ETH-USD price calculated This can only happen if
-        // the sequencer is reported as having an outage. We don't do staleness
-        // checking in this oracle.
-        if (ethUsdOracleDown) return (super._shutDownAndSwitchToLastGoodPrice(address(ethUsdOracle.aggregator)), true);
+        if (oracleDown) return (super._shutDownAndSwitchToLastGoodPrice(address(ethUsdOracle.aggregator)), 0, true);
 
         lastGoodPrice = ethUsdPrice;
-        return (ethUsdPrice, false);
+        lastTimestampUpdate = timestamp;
+        return (ethUsdPrice, timestamp, false);
     }
 }

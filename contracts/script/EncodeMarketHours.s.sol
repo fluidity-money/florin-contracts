@@ -4,8 +4,7 @@ pragma solidity 0.8.24;
 import {HolidayWord} from "src/PriceFeeds/SPYPriceFeed.sol";
 
 struct MarketHoliday {
-    uint8 month;
-    uint8 date;
+    uint256 day; // NYSE-local days since the Unix epoch.
     uint8 hour;
     uint8 length;
 }
@@ -67,8 +66,6 @@ function packMarketHours(MarketHours memory hours_) pure returns (uint256 weekly
     for (uint256 i; i < count; ++i) {
         MarketHoliday memory h = hours_.marketHolidays[i];
 
-        require(h.month >= 1 && h.month <= 12);
-        require(h.date >= 1 && h.date <= 31);
         require(h.hour < 24);
         require(h.length > 0);
         require(uint256(h.hour) + h.length <= 24);
@@ -77,13 +74,14 @@ function packMarketHours(MarketHours memory hours_) pure returns (uint256 weekly
         uint256 duration = uint256(h.length) * 2;
 
         holidays[i] = HolidayWord({
-            key: (uint256(h.month) << 5) | h.date,
+            key: h.day,
             value: start | (duration << 6)
         });
     }
 }
 
 // Holiday dates and early closes: https://www.nyse.com/markets/hours-calendars
+// 2026/2027 tables: https://www.nasdaq.com/market-activity/stock-market-holiday-schedule
 // Retains the stock-token weekly schedule, rather than NYSE core-session hours.
 function packUSMarketHours2026() pure returns (uint256 weeklyWord, HolidayWord[] memory holidays) {
     MarketHours memory hours_;
@@ -100,20 +98,20 @@ function packUSMarketHours2026() pure returns (uint256 weeklyWord, HolidayWord[]
 
     hours_.marketHolidays = new MarketHoliday[](12);
 
-    hours_.marketHolidays[0] = MarketHoliday(1, 1, 0, 24); // New Year's Day
-    hours_.marketHolidays[1] = MarketHoliday(1, 19, 0, 24); // Martin Luther King Jr. Day
-    hours_.marketHolidays[2] = MarketHoliday(2, 16, 0, 24); // Washington's Birthday
-    hours_.marketHolidays[3] = MarketHoliday(4, 3, 0, 24); // Good Friday
-    hours_.marketHolidays[4] = MarketHoliday(5, 25, 0, 24); // Memorial Day
-    hours_.marketHolidays[5] = MarketHoliday(6, 19, 0, 24); // Juneteenth
-    hours_.marketHolidays[6] = MarketHoliday(7, 3, 0, 24); // Independence Day observed
-    hours_.marketHolidays[7] = MarketHoliday(9, 7, 0, 24); // Labor Day
-    hours_.marketHolidays[8] = MarketHoliday(11, 26, 0, 24); // Thanksgiving
-    hours_.marketHolidays[9] = MarketHoliday(12, 25, 0, 24); // Christmas Day
+    hours_.marketHolidays[0] = MarketHoliday(20454, 0, 24); // 2026-01-01: New Year's Day
+    hours_.marketHolidays[1] = MarketHoliday(20472, 0, 24); // 2026-01-19: Martin Luther King Jr. Day
+    hours_.marketHolidays[2] = MarketHoliday(20500, 0, 24); // 2026-02-16: Washington's Birthday
+    hours_.marketHolidays[3] = MarketHoliday(20546, 0, 24); // 2026-04-03: Good Friday
+    hours_.marketHolidays[4] = MarketHoliday(20598, 0, 24); // 2026-05-25: Memorial Day
+    hours_.marketHolidays[5] = MarketHoliday(20623, 0, 24); // 2026-06-19: Juneteenth
+    hours_.marketHolidays[6] = MarketHoliday(20637, 0, 24); // 2026-07-03: Independence Day observed
+    hours_.marketHolidays[7] = MarketHoliday(20703, 0, 24); // 2026-09-07: Labor Day
+    hours_.marketHolidays[8] = MarketHoliday(20783, 0, 24); // 2026-11-26: Thanksgiving
+    hours_.marketHolidays[9] = MarketHoliday(20812, 0, 24); // 2026-12-25: Christmas Day
 
     // Early closes: closed from 13:00 New York time until midnight.
-    hours_.marketHolidays[10] = MarketHoliday(11, 27, 13, 11);
-    hours_.marketHolidays[11] = MarketHoliday(12, 24, 13, 11);
+    hours_.marketHolidays[10] = MarketHoliday(20784, 13, 11); // 2026-11-27
+    hours_.marketHolidays[11] = MarketHoliday(20811, 13, 11); // 2026-12-24
 
     return packMarketHours(hours_);
 }
@@ -133,19 +131,19 @@ function packUSMarketHours2027() pure returns (uint256 weeklyWord, HolidayWord[]
 
     hours_.marketHolidays = new MarketHoliday[](11);
 
-    hours_.marketHolidays[0] = MarketHoliday(1, 1, 0, 24);
-    hours_.marketHolidays[1] = MarketHoliday(1, 18, 0, 24);
-    hours_.marketHolidays[2] = MarketHoliday(2, 15, 0, 24);
-    hours_.marketHolidays[3] = MarketHoliday(3, 26, 0, 24);
-    hours_.marketHolidays[4] = MarketHoliday(5, 31, 0, 24);
-    hours_.marketHolidays[5] = MarketHoliday(6, 18, 0, 24);
-    hours_.marketHolidays[6] = MarketHoliday(7, 5, 0, 24);
-    hours_.marketHolidays[7] = MarketHoliday(9, 6, 0, 24);
-    hours_.marketHolidays[8] = MarketHoliday(11, 25, 0, 24);
-    hours_.marketHolidays[9] = MarketHoliday(12, 24, 0, 24);
+    hours_.marketHolidays[0] = MarketHoliday(20819, 0, 24); // 2027-01-01
+    hours_.marketHolidays[1] = MarketHoliday(20836, 0, 24); // 2027-01-18
+    hours_.marketHolidays[2] = MarketHoliday(20864, 0, 24); // 2027-02-15
+    hours_.marketHolidays[3] = MarketHoliday(20903, 0, 24); // 2027-03-26
+    hours_.marketHolidays[4] = MarketHoliday(20969, 0, 24); // 2027-05-31
+    hours_.marketHolidays[5] = MarketHoliday(20987, 0, 24); // 2027-06-18
+    hours_.marketHolidays[6] = MarketHoliday(21004, 0, 24); // 2027-07-05
+    hours_.marketHolidays[7] = MarketHoliday(21067, 0, 24); // 2027-09-06
+    hours_.marketHolidays[8] = MarketHoliday(21147, 0, 24); // 2027-11-25
+    hours_.marketHolidays[9] = MarketHoliday(21176, 0, 24); // 2027-12-24
 
     // November 26: closed from 13:00 New York time until midnight.
-    hours_.marketHolidays[10] = MarketHoliday(11, 26, 13, 11);
+    hours_.marketHolidays[10] = MarketHoliday(21148, 13, 11); // 2027-11-26
 
     return packMarketHours(hours_);
 }

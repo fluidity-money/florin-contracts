@@ -54,6 +54,7 @@ contract DeployLiquity2Script is DeployGovernance, MetadataDeployment, Logging {
     uint256 constant ROBINHOOD_TESTNET_CHAIN = 46630;
 
     address constant MULTISIG = 0x6221A9c005F6e47EB398fD867784CacfDcFFF4E7;
+    address constant EMERGENCY = 0x6221A9c005F6e47EB398fD867784CacfDcFFF4E7;
 
     // Canonical L2 WETH, not Sepolia L1 WETH:
     // https://docs.robinhood.com/chain/protocol-contracts/
@@ -254,7 +255,7 @@ contract DeployLiquity2Script is DeployGovernance, MetadataDeployment, Logging {
 
         GovernanceUpgradeFlowThrough governance =
             GovernanceUpgradeFlowThrough(address(new ERC1967Proxy(
-                address(new GovernanceUpgradeFlowThrough(MULTISIG)),
+                address(new GovernanceUpgradeFlowThrough(MULTISIG, EMERGENCY)),
                 ""
             )));
 
@@ -385,7 +386,7 @@ contract DeployLiquity2Script is DeployGovernance, MetadataDeployment, Logging {
         vars.troveManagers = new ITroveManager[](vars.numCollaterals);
 
         // Share the weekly schedule and 2026 holiday closures with the encoder.
-        // Holiday keys contain month/day only; refresh this calendar for subsequent years.
+        // Holiday keys are local epoch days; supply a calendar for each subsequent year.
         (vars.stockMarketHoursWord, vars.holidayWords) = packUSMarketHours2026();
 
         // Network-selected stock collateral.

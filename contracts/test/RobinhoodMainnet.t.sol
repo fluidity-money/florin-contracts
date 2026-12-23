@@ -103,9 +103,8 @@ contract OraclesMainnet is TestAccounts {
         // console2.log(block.number, "block.number");
         // console2.log(ethOracle.decimals(), "ETHUSD decimals");
 
-        // Artificially decay the base rate so we start with a low redemption rate.
-        // Normally, we would just wait for it to decay "naturally" (with `vm.warp`), but we can't do that here,
-        // as it would result in all the oracles going stale.
+        // Start with a low redemption rate without changing the fork's market session
+        // or requiring an oracle response from after a later scheduled reopen.
         collateralRegistry.setBaseRate(0);
     }
 
@@ -135,6 +134,15 @@ contract OraclesMainnet is TestAccounts {
         mock.setUpdatedAt(block.timestamp - 7 days);
     }
 
+    function etchInvalidMockToEthOracle(bytes memory _mockOracleCode) internal {
+        vm.etch(address(ethOracle), _mockOracleCode);
+        ChainlinkOracleMock mock = ChainlinkOracleMock(address(ethOracle));
+        mock.setDecimals(8);
+        // A nonpositive answer is an oracle failure even with a current timestamp.
+        mock.setPrice(0);
+        mock.setUpdatedAt(block.timestamp);
+    }
+
     function etchGasGuzzlerToEthOracle(bytes memory _mockOracleCode) internal {
         // Etch the mock code to the ETH-USD oracle address
         vm.etch(address(ethOracle), _mockOracleCode);
@@ -159,7 +167,7 @@ contract OraclesMainnet is TestAccounts {
     // --- fetchPrice ---
 
     function testFetchPriceReturnsCorrectPriceWETH() public {
-        (uint256 fetchedEthUsdPrice,) = wethPriceFeed.fetchPriceNoPauseCheck();
+        (uint256 fetchedEthUsdPrice,,) = wethPriceFeed.fetchPriceNoPauseCheck();
         assertGt(fetchedEthUsdPrice, 0);
 
         uint256 latestAnswerEthUsd = _getLatestAnswerFromOracle(ethOracle);
@@ -207,7 +215,7 @@ contract OraclesMainnet is TestAccounts {
         assertEq(price, 2000e18);
     }
 
-    function testOpenTroveWETHWithStalePriceReverts() public {
+    function testOpenTroveWETHWithPreReopenPriceReverts() public {
         Vars memory vars;
         etchStaleMockToEthOracle(address(mockOracle).code);
         (,,, uint256 updatedAt,) = ethOracle.latestRoundData();
@@ -220,13 +228,13 @@ contract OraclesMainnet is TestAccounts {
         vars.debtRequest = vars.coll * vars.price / 2 / 1e18;
 
         vm.startPrank(A);
-        vm.expectRevert(BorrowerOperations.NewOracleFailureDetected.selector);
+        vm.expectRevert(BorrowerOperations.StockPaused.selector);
         contractsArray[0].borrowerOperations.openTrove(
             A, 0, vars.coll, vars.debtRequest, 0, 0, 5e16, vars.debtRequest, address(0), address(0), address(0)
         );
     }
 
-    function testAdjustTroveWETHWithStalePriceReverts() public {
+    function testAdjustTroveWETHWithPreReopenPriceReverts() public {
         uint256 price = _getLatestAnswerFromOracle(ethOracle);
 
         uint256 coll = 5 ether;
@@ -241,13 +249,13 @@ contract OraclesMainnet is TestAccounts {
         uint256 trovesCount = contractsArray[0].troveManager.getTroveIdsCount();
         assertEq(trovesCount, 1);
 
-        // Replace oracle with a stale oracle
+        // A response predating the scheduled reopen pauses the stock, not the oracle.
         etchStaleMockToEthOracle(address(mockOracle).code);
         (,,, uint256 updatedAt,) = ethOracle.latestRoundData();
         assertEq(updatedAt, block.timestamp - 7 days);
 
         // Try to adjust Trove
-        vm.expectRevert(BorrowerOperations.NewOracleFailureDetected.selector);
+        vm.expectRevert(BorrowerOperations.StockPaused.selector);
         contractsArray[0].borrowerOperations.adjustTrove(troveId, 0, false, 1 wei, true, 1e18);
     }
 
@@ -255,7 +263,7 @@ contract OraclesMainnet is TestAccounts {
 
     function testSPYPriceFeedShutsDownWhenSPYUSDOracleFails() public {
         // Fetch price
-        (uint256 price, bool ethUsdFailed) = wethPriceFeed.fetchPriceNoPauseCheck();
+        (uint256 price,, bool ethUsdFailed) = wethPriceFeed.fetchPriceNoPauseCheck();
         assertGt(price, 0);
 
         // Check oracle call didn't fail
@@ -264,13 +272,13 @@ contract OraclesMainnet is TestAccounts {
         // Check branch is live, not shut down
         assertEq(contractsArray[0].troveManager.shutdownTime(), 0);
 
-        // Make the ETH-USD oracle stale
-        etchStaleMockToEthOracle(address(mockOracle).code);
-        (,,, uint256 updatedAt,) = ethOracle.latestRoundData();
-        assertEq(updatedAt, block.timestamp - 7 days);
+        // Return an invalid answer; timestamp age alone no longer shuts down the branch.
+        etchInvalidMockToEthOracle(address(mockOracle).code);
+        (, int256 mockPrice,,,) = ethOracle.latestRoundData();
+        assertEq(mockPrice, 0);
 
         // Fetch price again
-        (, ethUsdFailed) = wethPriceFeed.fetchPriceNoPauseCheck();
+        (,, ethUsdFailed) = wethPriceFeed.fetchPriceNoPauseCheck();
 
         // Check oracle call failed this time
         assertTrue(ethUsdFailed);
@@ -285,16 +293,16 @@ contract OraclesMainnet is TestAccounts {
         uint256 lastGoodPrice1 = wethPriceFeed.lastGoodPrice();
         assertGt(lastGoodPrice1, 0, "lastGoodPrice 0");
 
-        // Make the ETH-USD oracle stale
-        etchStaleMockToEthOracle(address(mockOracle).code);
+        // Make the ETH-USD oracle return an invalid answer.
+        etchInvalidMockToEthOracle(address(mockOracle).code);
         (, int256 mockPrice,, uint256 updatedAt,) = ethOracle.latestRoundData();
-        assertEq(updatedAt, block.timestamp - 7 days);
-        assertGt(mockPrice, 0, "mockPrice 0");
+        assertEq(updatedAt, block.timestamp);
+        assertEq(mockPrice, 0);
         // Confirm the lastGoodPrice is not coincidentally equal to the mock oracle's price
         assertNotEq(lastGoodPrice1, uint256(mockPrice));
 
         // Fetch price again
-        (uint256 price, bool ethUsdFailed) = wethPriceFeed.fetchPriceNoPauseCheck();
+        (uint256 price,, bool ethUsdFailed) = wethPriceFeed.fetchPriceNoPauseCheck();
 
         // Check oracle call failed this time
         assertTrue(ethUsdFailed);
@@ -325,13 +333,13 @@ contract OraclesMainnet is TestAccounts {
             A, 0, coll, debtRequest, 0, 0, 5e16, debtRequest, address(0), address(0), address(0)
         );
 
-        // Make the ETH-USD oracle stale
-        etchStaleMockToEthOracle(address(mockOracle).code);
-        (,,, uint256 updatedAt,) = ethOracle.latestRoundData();
-        assertEq(updatedAt, block.timestamp - 7 days);
+        // Return an invalid answer; timestamp age alone no longer shuts down the branch.
+        etchInvalidMockToEthOracle(address(mockOracle).code);
+        (, int256 mockPrice,,,) = ethOracle.latestRoundData();
+        assertEq(mockPrice, 0);
 
         // Fetch price again
-        (, bool oracleFailedWhileBranchLive) = wethPriceFeed.fetchPriceNoPauseCheck();
+        (,, bool oracleFailedWhileBranchLive) = wethPriceFeed.fetchPriceNoPauseCheck();
         assertTrue(oracleFailedWhileBranchLive);
         // Confirm branch shutdown
         assertEq(contractsArray[0].troveManager.shutdownTime(), block.timestamp);

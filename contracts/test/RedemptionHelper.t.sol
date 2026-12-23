@@ -8,6 +8,9 @@ import {IAddressesRegistry} from "../src/Interfaces/IAddressesRegistry.sol";
 import {IRedemptionHelper} from "../src/Interfaces/IRedemptionHelper.sol";
 import {TroveChange} from "../src/Types/TroveChange.sol";
 import {RedemptionHelper} from "../src/RedemptionHelper.sol";
+import {CollateralRegistry} from "../src/CollateralRegistry.sol";
+import {IERC20Metadata} from "openzeppelin-contracts/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {ITroveManager} from "../src/Interfaces/ITroveManager.sol";
 import {Accounts} from "./TestContracts/Accounts.sol";
 import {TestDeployer} from "./TestContracts/Deployment.t.sol";
 import {DevTestSetup} from "./TestContracts/DevTestSetup.sol";
@@ -87,6 +90,66 @@ contract RedemptionHelperTest is DevTestSetup {
              addresses,
              address(0) // _governance
          );
+    }
+
+    function helperBeforeBranchAddition() internal returns (CollateralRegistry registry, RedemptionHelper helper) {
+        IERC20Metadata[] memory tokens = new IERC20Metadata[](1);
+        ITroveManager[] memory managers = new ITroveManager[](1);
+        tokens[0] = IERC20Metadata(address(branch[0].collToken));
+        managers[0] = branch[0].troveManager;
+        registry = new CollateralRegistry(boldToken, tokens, managers, address(this));
+        IAddressesRegistry[] memory registries = new IAddressesRegistry[](1);
+        registries[0] = branch[0].addressesRegistry;
+        helper = new RedemptionHelper(registry, registries, address(this));
+    }
+
+    function test_SimulateRedemption_AutomaticallyIncludesAddedBranches() external {
+        (CollateralRegistry registry, RedemptionHelper helper) = helperBeforeBranchAddition();
+        for (uint256 i = 0; i < branch.length; ++i) {
+            openTrove(i, A, 0, 2 ether, 10_000 ether, 0.05 ether);
+            if (i > 0) {
+                registry.addCollateralType(IERC20Metadata(address(branch[i].collToken)), branch[i].troveManager);
+            }
+            (IRedemptionHelper.SimulationContext[] memory sim, uint256 proportions) =
+                helper.simulateRedemption(1_000 ether, 1);
+            assertEq(helper.numBranches(), i + 1);
+            assertEq(sim.length, i + 1);
+            assertEq(proportions, (i + 1) * 10_000 ether);
+            for (uint256 j = 0; j <= i; ++j) {
+                assertEq(sim[j].troveManager, address(branch[j].troveManager));
+                assertEq(sim[j].sortedTroves, address(branch[j].sortedTroves));
+                assertEq(sim[j].price, branch[j].priceFeed.getPrice());
+                assertGt(sim[j].redeemedBold, 0);
+            }
+        }
+    }
+
+    function test_TruncateRedemption_UsesAddedBranchPriceFeeds() external {
+        (CollateralRegistry registry, RedemptionHelper helper) = helperBeforeBranchAddition();
+        skip(100 days);
+        for (uint256 i = 0; i < branch.length; ++i) {
+            openTrove(i, A, 0, 2 ether, 10_000 ether, 0.05 ether);
+            if (i > 0) {
+                registry.addCollateralType(IERC20Metadata(address(branch[i].collToken)), branch[i].troveManager);
+            }
+        }
+        (uint256 truncated, uint256 fee, IRedemptionHelper.Redeemed[] memory redeemed) =
+            helper.truncateRedemption(3_000 ether, 1);
+        assertEq(truncated, 3_000 ether);
+        assertEq(redeemed.length, branch.length);
+        for (uint256 i = 0; i < branch.length; ++i) {
+            assertEq(redeemed[i].bold, 1_000 ether);
+            assertEq(redeemed[i].coll, 1_000 ether * (1 ether - fee) / branch[i].priceFeed.getPrice());
+            assertGt(redeemed[i].coll, 0);
+        }
+    }
+
+    function test_RedeemCollateral_RejectsStaleMinimumsAfterBranchAddition() external {
+        (CollateralRegistry registry, RedemptionHelper helper) = helperBeforeBranchAddition();
+        uint256[] memory minimums = new uint256[](helper.numBranches());
+        registry.addCollateralType(IERC20Metadata(address(branch[1].collToken)), branch[1].troveManager);
+        vm.expectRevert("Wrong _minCollRedeemed length");
+        helper.redeemCollateral(1_000 ether, 1, 1 ether, minimums);
     }
 
     function findAmountToBorrow(uint256 branchIdx, uint256 targetDebt, uint256 interestRate)
