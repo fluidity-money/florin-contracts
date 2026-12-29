@@ -478,19 +478,17 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
         ITroveManager troveManagerCached = troveManager;
         _requireTroveIsActive(troveManagerCached, _troveId);
 
-        // Users can adjust their trove if they're not adding and they're not
-        // taking from the collateral:
-
-        bool allowStockPaused = _isCollIncrease && !_isDebtIncrease;
-
         TroveChange memory troveChange;
         _initTroveChange(troveChange, _collChange, _isCollIncrease, _boldChange, _isDebtIncrease);
+
         _adjustTrove(
             troveManagerCached,
             _troveId,
             troveChange,
             _maxUpfrontFee,
-            allowStockPaused
+            // Users can adjust their trove if they're not adding and they're not
+            // taking from the collateral:
+            troveChange.collDecrease == 0 && troveChange.debtIncrease == 0
         );
     }
 
@@ -515,9 +513,9 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
             _troveId,
             troveChange,
             _maxUpfrontFee,
-            // We allow the stock to be paused if the collateral is not being
-            // decreased and if the debt is not being decreased:
-            !_isCollIncrease && !_isDebtIncrease
+            // Allow defending a zombie trove while paused, provided no
+            // collateral is withdrawn and no debt is added:
+            troveChange.collDecrease == 0 && troveChange.debtIncrease == 0
         );
 
         troveManagerCached.setTroveStatusToActive(_troveId);

@@ -2,7 +2,7 @@
 pragma solidity 0.8.24;
 
 import "../StockPauseOperations.t.sol";
-import {packUSMarketHours2026, packUSMarketHours2027} from "script/EncodeMarketHours.s.sol";
+import {packUSMarketHours2026And2027} from "script/EncodeMarketHours.s.sol";
 
 // Exposes production DST logic: market closures on transition Sundays would
 // otherwise mask an incorrect transition hour.
@@ -18,13 +18,7 @@ contract CalendarFeedHarness is SPYPriceFeed {
 
 abstract contract CalendarCorpus {
     function _marketHours() internal pure returns (uint256 word, HolidayWord[] memory holidays) {
-        (uint256 word2026, HolidayWord[] memory holidays2026) = packUSMarketHours2026();
-        (word, holidays) = packUSMarketHours2027();
-        require(word == word2026);
-        HolidayWord[] memory combined = new HolidayWord[](holidays2026.length + holidays.length);
-        for (uint256 i; i < holidays2026.length; ++i) combined[i] = holidays2026[i];
-        for (uint256 i; i < holidays.length; ++i) combined[holidays2026.length + i] = holidays[i];
-        return (word, combined);
+        return packUSMarketHours2026And2027();
     }
 
     // Generated records are big-endian (uint64 start, uint64 end, uint8 expected),

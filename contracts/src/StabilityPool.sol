@@ -194,10 +194,15 @@ contract StabilityPool is LiquityBase, IStabilityPool, IStabilityPoolEvents {
         collToken = _addressesRegistry.collToken();
         troveManager = _addressesRegistry.troveManager();
         boldToken = _addressesRegistry.boldToken();
+        // LiquityBase already sets the priceFeed.
 
         emit TroveManagerAddressChanged(address(troveManager));
         emit BoldTokenAddressChanged(address(boldToken));
     }
+
+    // --- Errors ---
+
+    error StockMarketPaused();
 
     // --- Getters for public variables. Required by IPool interface ---
 
@@ -289,6 +294,7 @@ contract StabilityPool is LiquityBase, IStabilityPool, IStabilityPoolEvents {
     function withdrawFromSP(uint256 _amount, bool _doClaim) external override {
         uint256 initialDeposit = deposits[msg.sender].initialValue;
         _requireUserHasDeposit(initialDeposit);
+        _requireStockMarketUnpaused();
 
         activePool.mintAggInterest();
 
@@ -602,5 +608,12 @@ contract StabilityPool is LiquityBase, IStabilityPool, IStabilityPoolEvents {
 
     function _requireNonZeroAmount(uint256 _amount) internal pure {
         require(_amount > 0, "StabilityPool: Amount must be non-zero");
+    }
+
+    function _requireStockMarketUnpaused() internal {
+        OracleAnswer memory answer = priceFeed.fetchPrice();
+        if (answer.stockPaused) {
+            revert StockMarketPaused();
+        }
     }
 }

@@ -116,6 +116,18 @@ function packUSMarketHours2026() pure returns (uint256 weeklyWord, HolidayWord[]
     return packMarketHours(hours_);
 }
 
+// Preload both years without changing the shared weekly schedule or DST policy.
+function packUSMarketHours2026And2027() pure returns (uint256 weeklyWord, HolidayWord[] memory holidays) {
+    (uint256 word2026, HolidayWord[] memory holidays2026) = packUSMarketHours2026();
+    (uint256 word2027, HolidayWord[] memory holidays2027) = packUSMarketHours2027();
+    require(word2026 == word2027, "Market hours differ between years");
+
+    weeklyWord = word2026;
+    holidays = new HolidayWord[](holidays2026.length + holidays2027.length);
+    for (uint256 i; i < holidays2026.length; ++i) holidays[i] = holidays2026[i];
+    for (uint256 i; i < holidays2027.length; ++i) holidays[holidays2026.length + i] = holidays2027[i];
+}
+
 function packUSMarketHours2027() pure returns (uint256 weeklyWord, HolidayWord[] memory holidays) {
     MarketHours memory hours_;
 

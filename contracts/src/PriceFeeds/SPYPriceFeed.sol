@@ -15,7 +15,7 @@ struct HolidayWord {
     uint256 value;
 }
 
-uint256 constant SPY_STALENESS_THRESHOLD = 3 days;
+uint256 constant SPY_STALENESS_THRESHOLD = 26 hours;
 
 contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
     event HolidayWordUpdated(uint key, uint256 newValue);
@@ -57,7 +57,7 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
 
         // Otherwise if branch is shut down and already using the lastGoodPrice, continue with it
         assert(priceSource == PriceSource.lastGoodPrice);
-        return (lastGoodPrice, block.timestamp, false);
+        return (lastGoodPrice, lastTimestampUpdate, false);
     }
 
     function _isUsEasternDST(uint256 _ts, uint256 _word) internal pure returns (bool) {
@@ -165,7 +165,7 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
 
     function wasPriceUpdatedSinceLastPause(uint256 _lastUpdatedTs) public view returns (bool) {
         uint256 lastTs = getLastStockMarketPausedTimestamp(block.timestamp);
-        return _lastUpdatedTs >= lastTs;
+        return _lastUpdatedTs > lastTs;
     }
 
     // @notice Is the stock market paused? Returns whether it's either trading

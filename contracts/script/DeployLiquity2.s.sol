@@ -34,7 +34,7 @@ import "forge-std/console2.sol";
 
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
-import {packUSMarketHours2026} from "./EncodeMarketHours.s.sol";
+import {packUSMarketHours2026And2027} from "./EncodeMarketHours.s.sol";
 import {DeployGovernance} from "./DeployGovernance.s.sol";
 
 function _latestUTCMidnightBetweenWednesdayAndThursday() view returns (uint256) {
@@ -385,9 +385,9 @@ contract DeployLiquity2Script is DeployGovernance, MetadataDeployment, Logging {
         vars.addressesRegistries = new IAddressesRegistry[](vars.numCollaterals);
         vars.troveManagers = new ITroveManager[](vars.numCollaterals);
 
-        // Share the weekly schedule and 2026 holiday closures with the encoder.
-        // Holiday keys are local epoch days; supply a calendar for each subsequent year.
-        (vars.stockMarketHoursWord, vars.holidayWords) = packUSMarketHours2026();
+        // Preload 2026 and 2027 holiday closures with the shared weekly schedule.
+        // Holiday keys are local epoch days; add subsequent years before they begin.
+        (vars.stockMarketHoursWord, vars.holidayWords) = packUSMarketHours2026And2027();
 
         // Network-selected stock collateral.
         vars.collaterals[0] = IERC20PermitMetadata(address(SPY));
