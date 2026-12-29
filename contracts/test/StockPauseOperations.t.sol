@@ -4,6 +4,7 @@ pragma solidity 0.8.24;
 import "./TestContracts/DevTestSetup.sol";
 import "./TestContracts/ChainlinkOracleMock.sol";
 import "src/PriceFeeds/SPYPriceFeed.sol";
+import "src/StabilityPool.sol";
 
 contract OperationsStockPauseSignal {
     bool public paused;
@@ -243,8 +244,9 @@ contract StockPauseOperationsTest is StockPauseOperationsSetup {
     function testFuzz_interestPendingDebtAndCloseEnabled(uint8 cause) public {
         _pause(cause);
         vm.prank(A);
+        vm.expectRevert(BorrowerOperations.StockPaused.selector);
         borrowerOperations.adjustTroveInterestRate(aId, 7e16, 0, 0, MAX_FEE);
-        assertEq(troveManager.getTroveAnnualInterestRate(aId), 7e16);
+        assertEq(troveManager.getTroveAnnualInterestRate(aId), 5e16);
         uint256 recordedDebt = troveManager.getTroveDebt(aId);
         vm.warp(block.timestamp + 7 days);
         assertTrue(stockFeed.isStockPaused());
@@ -262,26 +264,43 @@ contract StockPauseOperationsTest is StockPauseOperationsSetup {
         assertEq(boldToken.balanceOf(A), wallet - debt);
     }
 
-    function testFuzz_batchManagementEnabled(uint8 cause) public {
+    function testFuzz_batchManagementPauseGates(uint8 cause) public {
+        vm.prank(B);
+        borrowerOperations.setInterestBatchManager(bId, D, 0, 0, MAX_FEE);
         _pause(cause);
         vm.warp(block.timestamp + 1 hours);
         assertTrue(stockFeed.isStockPaused());
         vm.prank(A);
+        vm.expectRevert(BorrowerOperations.StockPaused.selector);
         borrowerOperations.setInterestBatchManager(aId, D, 0, 0, MAX_FEE);
-        assertEq(borrowerOperations.interestBatchManagerOf(aId), D);
+        assertEq(borrowerOperations.interestBatchManagerOf(aId), address(0));
         vm.prank(D);
         borrowerOperations.setBatchManagerAnnualInterestRate(7e16, 0, 0, MAX_FEE);
         assertEq(troveManager.getLatestBatchData(D).annualInterestRate, 7e16);
+        vm.startPrank(B);
+        vm.expectRevert(BorrowerOperations.StockPaused.selector);
+        borrowerOperations.switchBatchManager(bId, 0, 0, E, 0, 0, MAX_FEE);
+        vm.expectRevert(BorrowerOperations.StockPaused.selector);
+        borrowerOperations.removeFromBatch(bId, 8e16, 0, 0, MAX_FEE);
+        vm.stopPrank();
+        assertEq(borrowerOperations.interestBatchManagerOf(bId), D);
+        assertEq(troveManager.getTroveAnnualInterestRate(bId), 7e16);
+        _unpause();
         vm.prank(A);
-        borrowerOperations.switchBatchManager(aId, 0, 0, E, 0, 0, MAX_FEE);
-        assertEq(borrowerOperations.interestBatchManagerOf(aId), E);
-        vm.prank(A);
-        borrowerOperations.removeFromBatch(aId, 8e16, 0, 0, MAX_FEE);
-        assertEq(borrowerOperations.interestBatchManagerOf(aId), address(0));
-        assertEq(troveManager.getTroveAnnualInterestRate(aId), 8e16);
+        borrowerOperations.setInterestBatchManager(aId, D, 0, 0, MAX_FEE);
+        assertEq(borrowerOperations.interestBatchManagerOf(aId), D);
+        vm.prank(B);
+        borrowerOperations.switchBatchManager(bId, 0, 0, E, 0, 0, MAX_FEE);
+        assertEq(borrowerOperations.interestBatchManagerOf(bId), E);
+        vm.prank(B);
+        borrowerOperations.removeFromBatch(bId, 8e16, 0, 0, MAX_FEE);
+        assertEq(borrowerOperations.interestBatchManagerOf(bId), address(0));
+        assertEq(troveManager.getTroveAnnualInterestRate(bId), 8e16);
     }
 
     function testFuzz_interestAfterCooldownEnabled(uint8 cause) public {
+        vm.prank(B);
+        borrowerOperations.setInterestBatchManager(bId, D, 0, 0, MAX_FEE);
         _pause(cause);
         vm.warp(block.timestamp + 7 days);
         assertTrue(stockFeed.isStockPaused());
@@ -289,12 +308,18 @@ contract StockPauseOperationsTest is StockPauseOperationsSetup {
         borrowerOperations.adjustTroveInterestRate(aId, 7e16, 0, 0, MAX_FEE);
         assertEq(troveManager.getTroveAnnualInterestRate(aId), 7e16);
         vm.prank(A);
+        vm.expectRevert(BorrowerOperations.StockPaused.selector);
         borrowerOperations.setInterestBatchManager(aId, D, 0, 0, MAX_FEE);
-        vm.warp(block.timestamp + 7 days);
-        assertTrue(stockFeed.isStockPaused());
+        assertEq(borrowerOperations.interestBatchManagerOf(aId), address(0));
         vm.prank(D);
         borrowerOperations.setBatchManagerAnnualInterestRate(8e16, 0, 0, MAX_FEE);
         assertEq(troveManager.getLatestBatchData(D).annualInterestRate, 8e16);
+        vm.warp(block.timestamp + 7 days);
+        assertTrue(stockFeed.isStockPaused());
+        vm.prank(B);
+        borrowerOperations.removeFromBatch(bId, 9e16, 0, 0, MAX_FEE);
+        assertEq(borrowerOperations.interestBatchManagerOf(bId), address(0));
+        assertEq(troveManager.getTroveAnnualInterestRate(bId), 9e16);
     }
 
     function testFuzz_batchedTroveOperations(uint8 cause, uint256 amount) public {
@@ -428,6 +453,13 @@ contract StockPauseOperationsTest is StockPauseOperationsSetup {
         assertGt(gain, 0);
         uint256 wallet = boldToken.balanceOf(A);
         vm.prank(A);
+        vm.expectRevert(StabilityPool.StockMarketPaused.selector);
+        stabilityPool.withdrawFromSP(0, true);
+        assertEq(boldToken.balanceOf(A), wallet);
+        assertEq(stabilityPool.getDepositorYieldGain(A), gain);
+        assertEq(stabilityPool.getCompoundedBoldDeposit(A), 5000e18);
+        _unpause();
+        vm.prank(A);
         stabilityPool.withdrawFromSP(0, true);
         assertGe(boldToken.balanceOf(A), wallet + gain);
         assertEq(stabilityPool.getDepositorYieldGain(A), 0);
@@ -449,15 +481,15 @@ contract StockPauseOperationsTest is StockPauseOperationsSetup {
             assertTrue(vm.revertToState(snap));
             testFuzz_interestAfterCooldownEnabled(cause);
             assertTrue(vm.revertToState(snap));
-            testFuzz_batchManagementEnabled(cause);
+            testFuzz_batchManagementPauseGates(cause);
             assertTrue(vm.revertToState(snap));
             testFuzz_redemptionDisabledWithPositiveControl(cause);
             assertTrue(vm.revertToState(snap));
             testFuzz_urgentRedemptionEnabledAfterShutdown(cause);
             assertTrue(vm.revertToState(snap));
-            testFuzz_liquidationAndSPEnabled(cause, 5000e18);
+            testFuzz_liquidationEnabledButSPOperationsBlocked(cause, 5000e18);
             assertTrue(vm.revertToState(snap));
-            testFuzz_spYieldRewardsEnabled(cause);
+            testFuzz_spYieldAccruesButClaimBlocked(cause);
             assertTrue(vm.revertToState(snap));
             for (uint256 flags; flags < 4; flags++) {
                 bool collIncrease = flags & 1 != 0;
@@ -476,12 +508,26 @@ contract StockPauseOperationsTest is StockPauseOperationsSetup {
         }
     }
 
-    function testFuzz_liquidationAndSPEnabled(uint8 cause, uint256 deposit) public {
+    function testFuzz_liquidationEnabledButSPOperationsBlocked(uint8 cause, uint256 deposit) public {
         deposit = bound(deposit, 5000e18, 9000e18);
         uint256 cId = openTroveNoHints100pct(C, 2e18, 2000e18, 5e16);
-        _pause(cause);
         vm.prank(A);
         stabilityPool.provideToSP(deposit, true);
+        _pause(cause);
+        uint256 walletBefore = boldToken.balanceOf(A);
+        vm.startPrank(A);
+        vm.expectRevert(StabilityPool.StockMarketPaused.selector);
+        stabilityPool.provideToSP(1e18, true);
+        vm.expectRevert(StabilityPool.StockMarketPaused.selector);
+        stabilityPool.provideToSP(1e18, false);
+        vm.expectRevert(StabilityPool.StockMarketPaused.selector);
+        stabilityPool.withdrawFromSP(1e18, true);
+        vm.expectRevert(StabilityPool.StockMarketPaused.selector);
+        stabilityPool.withdrawFromSP(1e18, false);
+        vm.expectRevert(StabilityPool.StockMarketPaused.selector);
+        stabilityPool.withdrawFromSP(0, false);
+        vm.stopPrank();
+        assertEq(boldToken.balanceOf(A), walletBefore);
         assertEq(stabilityPool.getCompoundedBoldDeposit(A), deposit);
         oracle.setPrice(1000e8);
         uint256[] memory ids = new uint256[](1);
@@ -490,6 +536,13 @@ contract StockPauseOperationsTest is StockPauseOperationsSetup {
         assertEq(uint256(troveManager.getTroveStatus(cId)), uint256(ITroveManager.Status.closedByLiquidation));
         assertGt(stabilityPool.getDepositorCollGain(A), 0);
         uint256 coll = collToken.balanceOf(A);
+        uint256 gain = stabilityPool.getDepositorCollGain(A);
+        vm.prank(A);
+        vm.expectRevert(StabilityPool.StockMarketPaused.selector);
+        stabilityPool.withdrawFromSP(0, true);
+        assertEq(collToken.balanceOf(A), coll);
+        assertEq(stabilityPool.getDepositorCollGain(A), gain);
+        _unpause();
         vm.prank(A);
         stabilityPool.withdrawFromSP(0, true);
         assertGt(collToken.balanceOf(A), coll);

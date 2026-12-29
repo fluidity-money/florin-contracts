@@ -856,6 +856,7 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
         uint256 _minInterestRateChangePeriod
     ) external {
         _requireIsNotShutDown();
+        _requireOraclesLive(false);
         _requireTroveIsActive(troveManager, _troveId);
         _requireCallerIsBorrower(_troveId);
         _requireValidAnnualInterestRate(_minInterestRate);
@@ -910,6 +911,7 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
     function lowerBatchManagementFee(uint256 _newAnnualManagementFee) external {
         _requireIsNotShutDown();
         _requireValidInterestBatchManager(msg.sender);
+        _requireOraclesLive(false);
 
         ITroveManager troveManagerCached = troveManager;
 
@@ -950,6 +952,10 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
         // Not needed, implicitly checked in the condition above:
         //_requireValidAnnualInterestRate(_newAnnualInterestRate);
 
+        // This price is only needed for a premature adjustment, but we check here for
+        // enforcing no batching operations during a pause:
+        uint256 spyUsdPrice = _requireOraclesLive(false);
+
         ITroveManager troveManagerCached = troveManager;
         IActivePool activePoolCached = activePool;
 
@@ -970,8 +976,6 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
             batch.annualInterestRate != _newAnnualInterestRate
                 && block.timestamp < batch.lastInterestRateAdjTime + INTEREST_RATE_ADJ_COOLDOWN
         ) {
-            uint256 price = _requireOraclesLive(true);
-
             uint256 avgInterestRate = activePoolCached.getNewApproxAvgInterestRateFromTroveChange(batchChange);
             batchChange.upfrontFee = _calcUpfrontFee(newDebt, avgInterestRate);
             _requireUserAcceptsUpfrontFee(batchChange.upfrontFee, _maxUpfrontFee);
@@ -984,7 +988,7 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
 
             // Disallow a premature adjustment if it would result in TCR < CCR
             // (which includes the case when TCR is already below CCR before the adjustment).
-            uint256 newTCR = _getNewTCRFromTroveChange(batchChange, price);
+            uint256 newTCR = _getNewTCRFromTroveChange(batchChange, spyUsdPrice);
             _requireNewTCRisAboveCCR(newTCR);
         }
 
@@ -1008,6 +1012,8 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
         uint256 _maxUpfrontFee
     ) public override {
         _requireIsNotShutDown();
+        _requireOraclesLive(false);
+
         LocalVariables_setInterestBatchManager memory vars;
         vars.troveManager = troveManager;
         vars.activePool = activePool;
@@ -1111,6 +1117,7 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
         bool _kick
     ) internal {
         _requireIsNotShutDown();
+        _requireOraclesLive(false);
 
         LocalVariables_removeFromBatch memory vars;
         vars.troveManager = troveManager;

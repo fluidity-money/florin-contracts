@@ -203,7 +203,12 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
     function shutdown() external onlyOwner {
         // Shut down the price feed by governance order if something has gone
         // wrong that we couldn't foresee.
-        super._shutDownAndSwitchToLastGoodPrice(address(ethUsdOracle.aggregator));
+        (uint256 spyUsdPrice,,bool oracleDown) = _fetchPricePrimary();
+        // If the oracle is functioning, then we swap to the correct price, since
+        // _fetchPricePrimary will call the shutdown function inside it.
+        if (!oracleDown) {
+            super._shutDownAndSwitchToLastGoodPrice(address(ethUsdOracle.aggregator));
+        }
     }
 
     function fetchRedemptionPriceNoPauseCheck() public returns (uint256 lastGoodPrice, uint256 timestamp, bool oracleDown) {
@@ -218,15 +223,15 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
     // - The price
     // - The timestamp of the response
     // - A bool indicating whether a new oracle failure was detected in the call
-    function _fetchPricePrimary() internal returns (uint256 ethUsdPrice, uint256 timestamp, bool oracleDown) {
+    function _fetchPricePrimary() internal returns (uint256 spyUsdPrice, uint256 timestamp, bool oracleDown) {
         assert(priceSource == PriceSource.primary);
 
-        (ethUsdPrice, timestamp, oracleDown) = _getOracleAnswer(ethUsdOracle);
+        (spyUsdPrice, timestamp, oracleDown) = _getOracleAnswer(ethUsdOracle);
 
         if (oracleDown) return (super._shutDownAndSwitchToLastGoodPrice(address(ethUsdOracle.aggregator)), 0, true);
 
-        lastGoodPrice = ethUsdPrice;
+        lastGoodPrice = spyUsdPrice;
         lastTimestampUpdate = timestamp;
-        return (ethUsdPrice, timestamp, false);
+        return (spyUsdPrice, timestamp, false);
     }
 }

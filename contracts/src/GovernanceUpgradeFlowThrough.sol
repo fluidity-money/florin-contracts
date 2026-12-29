@@ -70,6 +70,7 @@ contract GovernanceUpgradeFlowThrough {
     }
 
     function executeEmergency(address _target, bytes calldata _cd) external {
+        require(msg.sender == EMERGENCY, "not emergency");
         bytes4 sel = bytes4(_cd[:4]);
         require(sel == SPYPriceFeed.shutdown.selector, "not using the shutdown function");
         (bool rc,) = _target.call(_cd);
