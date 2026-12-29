@@ -233,6 +233,7 @@ contract StabilityPool is LiquityBase, IStabilityPool, IStabilityPoolEvents {
     */
     function provideToSP(uint256 _topUp, bool _doClaim) external override {
         _requireNonZeroAmount(_topUp);
+        _requireStockMarketUnpaused();
 
         activePool.mintAggInterest();
 
