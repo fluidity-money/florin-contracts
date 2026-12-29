@@ -111,6 +111,7 @@ abstract contract StockPauseOperationsSetup is DevTestSetup {
         vm.warp(OPEN_TIME + ((block.timestamp - OPEN_TIME) / 7 days + 1) * 7 days);
         stock.setPaused(false);
         oracle.setUpdatedAt(block.timestamp);
+        assertFalse(stockFeed.fetchPrice().stockPaused);
         assertFalse(stockFeed.isStockPaused());
     }
 
@@ -146,13 +147,26 @@ contract StockPauseOperationsTest is StockPauseOperationsSetup {
         assertEq(troveManager.getTroveColl(aId), collateral);
     }
 
-    function test_redemptionRevertsWhenStockTokenPaused() public {
-        stock.setPaused(true);
+    function _assertRedemptionSkipsPausedBranch() internal {
         uint256 wallet = boldToken.balanceOf(B);
+        uint256 collateral = collToken.balanceOf(B);
+        uint256 supply = boldToken.totalSupply();
+        uint256 debt = troveManager.getLatestTroveData(aId).entireDebt;
+        uint256 troveColl = troveManager.getTroveColl(aId);
+        (,, bool redeemable) = troveManager.getUnbackedPortionPriceAndRedeemability();
+        assertFalse(redeemable);
         vm.prank(B);
-        vm.expectRevert(TroveManager.StockMarketPaused.selector);
         collateralRegistry.redeemCollateral(100e18, 10, 1e18);
         assertEq(boldToken.balanceOf(B), wallet);
+        assertEq(collToken.balanceOf(B), collateral);
+        assertEq(boldToken.totalSupply(), supply);
+        assertEq(troveManager.getLatestTroveData(aId).entireDebt, debt);
+        assertEq(troveManager.getTroveColl(aId), troveColl);
+    }
+
+    function test_redemptionSkipsStockTokenPausedBranch() public {
+        stock.setPaused(true);
+        _assertRedemptionSkipsPausedBranch();
     }
 
     function testFuzz_openDisabledWithPositiveControl(uint8 cause, bool batch) public {
@@ -211,7 +225,7 @@ contract StockPauseOperationsTest is StockPauseOperationsSetup {
         debt = bound(debt, 0, 100e18);
         if (coll == 0 && debt == 0) debt = 1; // valid, non-no-op adjustment
         _pause(cause);
-        bool allowed = collIncrease && !debtIncrease;
+        bool allowed = (coll == 0 || collIncrease) && (debt == 0 || !debtIncrease);
         vm.startPrank(A);
         if (!allowed) vm.expectRevert(BorrowerOperations.StockPaused.selector);
         borrowerOperations.adjustTrove(aId, coll, collIncrease, debt, debtIncrease, MAX_FEE);
@@ -316,9 +330,7 @@ contract StockPauseOperationsTest is StockPauseOperationsSetup {
 
     function testFuzz_redemptionDisabledWithPositiveControl(uint8 cause) public {
         _pause(cause);
-        vm.prank(B);
-        vm.expectRevert(TroveManager.StockMarketPaused.selector);
-        collateralRegistry.redeemCollateral(100e18, 10, 1e18);
+        _assertRedemptionSkipsPausedBranch();
         _unpause();
         uint256 wallet = boldToken.balanceOf(B);
         uint256 collateral = collToken.balanceOf(B);
@@ -328,31 +340,62 @@ contract StockPauseOperationsTest is StockPauseOperationsSetup {
         assertGt(collToken.balanceOf(B), collateral);
     }
 
-    function testFuzz_zombieAlwaysDisabled(uint8 cause, bool collIncrease, bool debtIncrease, uint256 amount) public {
-        // Create a genuine zombie through redemption, just below MIN_DEBT.
-        // Accrued interest subsequently makes every flag combination valid,
-        // including collateral-in/debt-out (the former pause-policy loophole).
+    function testFuzz_zombieDefensiveAdjustments(uint8 cause, bool collIncrease, bool debtIncrease, uint256 coll, uint256 debt)
+        public
+    {
+        // Redemption creates a zombie; interest provides repayment headroom above MIN_DEBT.
         uint256 redemption = troveManager.getLatestTroveData(aId).entireDebt - (MIN_DEBT - 1);
         vm.prank(B);
         collateralRegistry.redeemCollateral(redemption, 10, 1e18);
         assertEq(uint256(troveManager.getTroveStatus(aId)), uint256(ITroveManager.Status.zombie));
+        assertFalse(sortedTroves.contains(aId));
         _pause(cause);
         vm.warp(block.timestamp + 7 days);
         assertTrue(stockFeed.isStockPaused());
-        amount = bound(amount, 1e12, 1e16);
-        assertGt(troveManager.getLatestTroveData(aId).entireDebt, MIN_DEBT + amount);
+        coll = bound(coll, 0, 1e16);
+        debt = bound(debt, 0, 1e16);
+        if (coll == 0 && debt == 0) debt = 1;
+        uint256 beforeDebt = troveManager.getLatestTroveData(aId).entireDebt;
+        assertGt(beforeDebt, MIN_DEBT + debt);
         uint256 collateral = troveManager.getTroveColl(aId);
+        uint256 wallet = boldToken.balanceOf(A);
+        bool allowed = (coll == 0 || collIncrease) && (debt == 0 || !debtIncrease);
         vm.prank(A);
-        vm.expectRevert(BorrowerOperations.StockPaused.selector);
-        borrowerOperations.adjustZombieTrove(aId, amount, collIncrease, amount, debtIncrease, 0, 0, MAX_FEE);
-        assertEq(troveManager.getTroveColl(aId), collateral);
-        assertEq(uint256(troveManager.getTroveStatus(aId)), uint256(ITroveManager.Status.zombie));
-        _unpause();
-        vm.prank(A);
-        borrowerOperations.adjustZombieTrove(aId, amount, collIncrease, amount, debtIncrease, 0, 0, MAX_FEE);
+        if (!allowed) vm.expectRevert(BorrowerOperations.StockPaused.selector);
+        borrowerOperations.adjustZombieTrove(aId, coll, collIncrease, debt, debtIncrease, 0, 0, MAX_FEE);
+        if (!allowed) {
+            assertEq(troveManager.getTroveColl(aId), collateral);
+            assertEq(troveManager.getLatestTroveData(aId).entireDebt, beforeDebt);
+            assertEq(boldToken.balanceOf(A), wallet);
+            assertEq(uint256(troveManager.getTroveStatus(aId)), uint256(ITroveManager.Status.zombie));
+            assertFalse(sortedTroves.contains(aId));
+            _unpause();
+            vm.prank(A);
+            borrowerOperations.adjustZombieTrove(aId, coll, collIncrease, debt, debtIncrease, 0, 0, MAX_FEE);
+        } else {
+            assertTrue(stockFeed.isStockPaused());
+            assertEq(troveManager.getLatestTroveData(aId).entireDebt, beforeDebt - debt);
+        }
         assertEq(uint256(troveManager.getTroveStatus(aId)), uint256(ITroveManager.Status.active));
-        assertEq(troveManager.getTroveColl(aId), collIncrease ? collateral + amount : collateral - amount);
+        assertEq(troveManager.getTroveColl(aId), collIncrease ? collateral + coll : collateral - coll);
+        assertEq(boldToken.balanceOf(A), debtIncrease ? wallet + debt : wallet - debt);
         assertTrue(sortedTroves.contains(aId));
+    }
+
+    function test_zombieAllPauseCausesAndFlags() public {
+        uint256 snap = vm.snapshotState();
+        for (uint8 cause; cause < 3; cause++) {
+            for (uint256 flags; flags < 4; flags++) {
+                bool collIncrease = flags & 1 != 0;
+                bool debtIncrease = flags & 2 != 0;
+                testFuzz_zombieDefensiveAdjustments(cause, collIncrease, debtIncrease, 1e16, 1e16);
+                assertTrue(vm.revertToState(snap));
+                testFuzz_zombieDefensiveAdjustments(cause, collIncrease, debtIncrease, 0, 1e16);
+                assertTrue(vm.revertToState(snap));
+                testFuzz_zombieDefensiveAdjustments(cause, collIncrease, debtIncrease, 1e16, 0);
+                assertTrue(vm.revertToState(snap));
+            }
+        }
     }
 
     function testFuzz_urgentRedemptionEnabledAfterShutdown(uint8 cause) public {
@@ -374,10 +417,10 @@ contract StockPauseOperationsTest is StockPauseOperationsSetup {
         assertGt(collToken.balanceOf(A), collateral);
     }
 
-    function testFuzz_spYieldRewardsEnabled(uint8 cause) public {
-        _pause(cause);
+    function testFuzz_spYieldAccruesButClaimBlocked(uint8 cause) public {
         vm.prank(A);
         stabilityPool.provideToSP(5000e18, true);
+        _pause(cause);
         vm.warp(block.timestamp + 7 days);
         assertTrue(stockFeed.isStockPaused());
         borrowerOperations.applyPendingDebt(bId, 0, 0);
@@ -424,8 +467,6 @@ contract StockPauseOperationsTest is StockPauseOperationsSetup {
                 testFuzz_adjustFlags(cause, collIncrease, debtIncrease, 0, 100e18);
                 assertTrue(vm.revertToState(snap));
                 testFuzz_adjustFlags(cause, collIncrease, debtIncrease, 1e18, 0);
-                assertTrue(vm.revertToState(snap));
-                testFuzz_zombieAlwaysDisabled(cause, collIncrease, debtIncrease, 1e16);
                 assertTrue(vm.revertToState(snap));
             }
             testFuzz_openDisabledWithPositiveControl(cause, false);

@@ -571,8 +571,7 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
                 newDebt,
                 troveChange,
                 _maxUpfrontFee,
-                false, // _isTroveInBatch
-                true // _allowStockPaused
+                false // _isTroveInBatch
             );
         }
 
@@ -1044,8 +1043,7 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
                 vars.trove.entireDebt,
                 newBatchTroveChange,
                 _maxUpfrontFee,
-                true, // _isTroveInBatch
-                true // _allowStockPaused
+                true // _isTroveInBatch
             );
 
         // Recalculate newWeightedRecordedDebt, now taking into account the upfront fee
@@ -1166,8 +1164,7 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
                 vars.trove.entireDebt,
                 vars.batchChange,
                 _maxUpfrontFee,
-                false, // _isTroveInBatch
-                true // _allowStockPaused
+                false // _isTroveInBatch
             );
         }
 
@@ -1215,10 +1212,9 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
         uint256 _troveEntireDebt,
         TroveChange memory _troveChange,
         uint256 _maxUpfrontFee,
-        bool _isTroveInBatch,
-        bool _allowStockPaused
+        bool _isTroveInBatch
     ) internal returns (uint256) {
-        uint256 price = _requireOraclesLive(_allowStockPaused);
+        uint256 price = _requireOraclesLive(false);
 
         uint256 avgInterestRate = activePool.getNewApproxAvgInterestRateFromTroveChange(_troveChange);
         _troveChange.upfrontFee = _calcUpfrontFee(_troveEntireDebt, avgInterestRate);

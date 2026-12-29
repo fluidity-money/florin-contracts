@@ -75,8 +75,7 @@ abstract contract MarketHoursCorpusTests is Test, CalendarCorpus {
     function testFuzz_marketRanges(uint256 rangeSeed, uint256 secondSeed, bool tokenPaused) public {
         (uint256 ts, bool open) = _sample(marketCorpus(), rangeSeed, secondSeed);
         vm.warp(ts);
-        // Open markets publish now; closed markets retain an earlier observation.
-        oracle.setUpdatedAt(open ? block.timestamp : block.timestamp - 1);
+        oracle.setUpdatedAt(block.timestamp);
         stock.setPaused(tokenPaused);
         assertEq(feed.isStockMarketNonMarketHours(ts), !open, "calendar");
         feed.fetchPriceNoPauseCheck(); // Refresh the feed's cached observation timestamp.
@@ -132,6 +131,127 @@ abstract contract MarketHoursCorpusTests is Test, CalendarCorpus {
         }
     }
 
+    uint256 internal constant NEW_YEAR_2027 = 1798779600;
+    uint256 internal constant REOPEN_2027 = 1799024400;
+
+    function _assertObservation(uint256 observedAt, bool paused) internal {
+        oracle.setUpdatedAt(observedAt);
+        OracleAnswer memory answer = feed.fetchPrice();
+        assertEq(answer.timestamp, observedAt);
+        assertEq(answer.lastGoodPrice, 2000e18);
+        assertFalse(answer.oracleDown);
+        assertEq(answer.stockPaused, paused, "fetch pause");
+        assertEq(feed.isStockPaused(), paused, "cached pause");
+        assertEq(feed.fetchRedemptionPrice().stockPaused, paused, "redemption pause");
+    }
+
+    function test_closedCalendarCurrentObservation() public {
+        uint256[3] memory closed = [uint256(1798135200), uint256(1798304400), NEW_YEAR_2027];
+        for (uint256 i; i < closed.length; ++i) {
+            vm.warp(closed[i]);
+            assertTrue(feed.isStockMarketNonMarketHours(block.timestamp));
+            assertEq(feed.getLastStockMarketPausedTimestamp(block.timestamp), block.timestamp);
+            assertFalse(feed.wasPriceUpdatedSinceLastPause(block.timestamp));
+            _assertObservation(block.timestamp, true);
+        }
+    }
+
+    function test_yearRolloverUsesLocalMidnight() public {
+        vm.warp(NEW_YEAR_2027 - 5 hours);
+        assertFalse(feed.isStockMarketNonMarketHours(block.timestamp), "UTC midnight is still December 31 ET");
+        _assertObservation(block.timestamp, false);
+        vm.warp(NEW_YEAR_2027 - 1);
+        assertFalse(feed.isStockMarketNonMarketHours(block.timestamp));
+        _assertObservation(block.timestamp, false);
+        vm.warp(NEW_YEAR_2027);
+        assertTrue(feed.isStockMarketNonMarketHours(block.timestamp));
+        _assertObservation(block.timestamp, true);
+    }
+
+    function test_reopenRejectsFinalClosedSecond() public {
+        vm.warp(REOPEN_2027);
+        assertTrue(feed.isStockMarketNonMarketHours(REOPEN_2027 - 1));
+        assertFalse(feed.isStockMarketNonMarketHours(REOPEN_2027));
+        assertEq(feed.getLastStockMarketPausedTimestamp(block.timestamp), REOPEN_2027 - 1);
+        assertFalse(feed.wasPriceUpdatedSinceLastPause(REOPEN_2027 - 1));
+        _assertObservation(REOPEN_2027 - 1, true);
+    }
+
+    function test_reopenAcceptsOpeningSecond() public {
+        vm.warp(REOPEN_2027);
+        assertTrue(feed.wasPriceUpdatedSinceLastPause(REOPEN_2027));
+        _assertObservation(REOPEN_2027, false);
+    }
+
+    function test_reopenRejectsPreviousYearObservation() public {
+        vm.warp(REOPEN_2027 + 1 hours);
+        assertEq(feed.getLastStockMarketPausedTimestamp(block.timestamp), REOPEN_2027 - 1);
+        _assertObservation(NEW_YEAR_2027 - 1, true);
+        _assertObservation(REOPEN_2027 - 1, true);
+        _assertObservation(REOPEN_2027, false);
+    }
+
+    function test_tokenPauseOverridesOpeningObservation() public {
+        vm.warp(REOPEN_2027);
+        stock.setPaused(true);
+        _assertObservation(REOPEN_2027, true);
+        stock.setPaused(false);
+        _assertObservation(REOPEN_2027, false);
+    }
+
+    function test_oraclePauseOverridesOpeningObservation() public {
+        vm.warp(REOPEN_2027);
+        vm.mockCall(address(stock), abi.encodeWithSignature("oraclePaused()"), abi.encode(true));
+        _assertObservation(REOPEN_2027, true);
+        vm.clearMockedCalls();
+        _assertObservation(REOPEN_2027, false);
+    }
+
+    function test_intradayTokenUnpauseDoesNotRequireNewObservation() public {
+        vm.warp(REOPEN_2027);
+        _assertObservation(REOPEN_2027, false);
+        vm.warp(REOPEN_2027 + 1 hours);
+        stock.setPaused(true);
+        _assertObservation(REOPEN_2027, true);
+        vm.warp(REOPEN_2027 + 2 hours);
+        stock.setPaused(false);
+        _assertObservation(REOPEN_2027, false);
+    }
+
+    function test_intradayOracleUnpauseDoesNotRequireNewObservation() public {
+        vm.warp(REOPEN_2027);
+        _assertObservation(REOPEN_2027, false);
+        vm.warp(REOPEN_2027 + 1 hours);
+        vm.mockCall(address(stock), abi.encodeWithSignature("oraclePaused()"), abi.encode(true));
+        _assertObservation(REOPEN_2027, true);
+        vm.warp(REOPEN_2027 + 2 hours);
+        vm.clearMockedCalls();
+        _assertObservation(REOPEN_2027, false);
+    }
+
+    function test_combinedCalendarLoadsBothYearsWithoutCollisions() public view {
+        (, HolidayWord[] memory holidays) = _marketHours();
+        uint256[23] memory keys = [
+            uint256(20454), 20472, 20500, 20546, 20598, 20623, 20637, 20703, 20783, 20812, 20784, 20811,
+            20819, 20836, 20864, 20903, 20969, 20987, 21004, 21067, 21147, 21176, 21148
+        ];
+        assertEq(holidays.length, keys.length);
+        for (uint256 i; i < keys.length; ++i) {
+            uint256 expected = i == 10 || i == 11 || i == 22 ? 26 | (22 << 6) : 48 << 6;
+            assertEq(holidays[i].key, keys[i]);
+            assertEq(holidays[i].value, expected);
+            assertEq(feed.holidayWords(keys[i]), expected);
+            for (uint256 j; j < i; ++j) assertTrue(keys[i] != keys[j]);
+        }
+        assertEq(feed.holidayWords(20818), 0, "December 31 remains ordinary");
+    }
+
+    function test_closedCalendarRejectsFutureObservation() public {
+        vm.warp(NEW_YEAR_2027);
+        assertTrue(feed.isStockMarketNonMarketHours(block.timestamp));
+        _assertObservation(block.timestamp + 1, true);
+    }
+
     function test_allMarketRangeBoundaries() public view {
         _checkAll(marketCorpus(), 0);
     }
@@ -176,8 +296,7 @@ abstract contract MarketHoursOperationsCorpusTests is StockPauseOperationsSetup,
         bytes memory data = marketCorpus();
         (uint256 start, uint256 end, bool open) = rangeAt(data, rangeSeed % (data.length / 17));
         vm.warp(start + secondSeed % (end - start));
-        // Open markets publish now; closed markets retain an earlier observation.
-        oracle.setUpdatedAt(open ? block.timestamp : block.timestamp - 1);
+        oracle.setUpdatedAt(block.timestamp);
         stock.setPaused(tokenPaused);
         bool paused = !open || tokenPaused;
         stockFeed.fetchPriceNoPauseCheck();

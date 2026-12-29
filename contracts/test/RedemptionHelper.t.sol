@@ -119,7 +119,11 @@ contract RedemptionHelperTest is DevTestSetup {
                 assertEq(sim[j].troveManager, address(branch[j].troveManager));
                 assertEq(sim[j].sortedTroves, address(branch[j].sortedTroves));
                 assertEq(sim[j].price, branch[j].priceFeed.getPrice());
-                assertGt(sim[j].redeemedBold, 0);
+                assertTrue(sim[j].redeemable);
+                assertEq(sim[j].proportion, 10_000 ether);
+                assertEq(sim[j].attemptedBold, 1_000 ether / (i + 1));
+                assertEq(sim[j].redeemedBold, sim[j].attemptedBold);
+                assertEq(sim[j].iterations, 1);
             }
         }
     }
@@ -131,6 +135,7 @@ contract RedemptionHelperTest is DevTestSetup {
             openTrove(i, A, 0, 2 ether, 10_000 ether, 0.05 ether);
             if (i > 0) {
                 registry.addCollateralType(IERC20Metadata(address(branch[i].collToken)), branch[i].troveManager);
+                helper.addAddressesRegistry(branch[i].addressesRegistry);
             }
         }
         (uint256 truncated, uint256 fee, IRedemptionHelper.Redeemed[] memory redeemed) =
@@ -144,12 +149,125 @@ contract RedemptionHelperTest is DevTestSetup {
         }
     }
 
-    function test_RedeemCollateral_RejectsStaleMinimumsAfterBranchAddition() external {
+    function test_AddAddressesRegistry_RequiresOwner() external {
         (CollateralRegistry registry, RedemptionHelper helper) = helperBeforeBranchAddition();
-        uint256[] memory minimums = new uint256[](helper.numBranches());
         registry.addCollateralType(IERC20Metadata(address(branch[1].collToken)), branch[1].troveManager);
+        vm.prank(A);
+        vm.expectRevert("Ownable: caller is not the owner");
+        helper.addAddressesRegistry(branch[1].addressesRegistry);
+        helper.addAddressesRegistry(branch[1].addressesRegistry);
+        assertEq(address(helper.addresses(1)), address(branch[1].addressesRegistry));
+    }
+
+    function test_AddAddressesRegistry_RejectsZero() external {
+        (, RedemptionHelper helper) = helperBeforeBranchAddition();
+        vm.expectRevert("Invalid AddressesRegistry");
+        helper.addAddressesRegistry(IAddressesRegistry(address(0)));
+    }
+
+    function test_AddAddressesRegistry_RejectsWhenCaughtUp() external {
+        (, RedemptionHelper helper) = helperBeforeBranchAddition();
+        vm.expectRevert("No unregistered collateral branch");
+        helper.addAddressesRegistry(branch[1].addressesRegistry);
+    }
+
+    function test_AddAddressesRegistry_ValidatesNextIndex() external {
+        (CollateralRegistry registry, RedemptionHelper helper) = helperBeforeBranchAddition();
+        registry.addCollateralType(IERC20Metadata(address(branch[1].collToken)), branch[1].troveManager);
+        registry.addCollateralType(IERC20Metadata(address(branch[2].collToken)), branch[2].troveManager);
+
+        vm.expectRevert("TroveManager mismatch");
+        helper.addAddressesRegistry(branch[0].addressesRegistry);
+        vm.expectRevert("TroveManager mismatch");
+        helper.addAddressesRegistry(branch[2].addressesRegistry);
+
+        for (uint256 i = 1; i < branch.length; ++i) {
+            vm.expectEmit(false, false, false, true, address(helper));
+            emit RedemptionHelper.AddressesRegistryAdded(branch[i].addressesRegistry);
+            helper.addAddressesRegistry(branch[i].addressesRegistry);
+            assertEq(address(helper.addresses(i)), address(branch[i].addressesRegistry));
+        }
+        assertEq(address(helper.addresses(0)), address(branch[0].addressesRegistry));
+        assertEq(helper.numBranches(), branch.length);
+        vm.expectRevert("No unregistered collateral branch");
+        helper.addAddressesRegistry(branch[2].addressesRegistry);
+    }
+
+    function test_TruncateRedemption_RejectsMissingBranchRegistry() external {
+        (CollateralRegistry registry, RedemptionHelper helper) = helperBeforeBranchAddition();
+        skip(100 days);
+        openTrove(0, A, 0, 2 ether, 10_000 ether, 0.05 ether);
+        openTrove(1, A, 0, 2 ether, 10_000 ether, 0.05 ether);
+        registry.addCollateralType(IERC20Metadata(address(branch[1].collToken)), branch[1].troveManager);
+
+        vm.expectRevert("Missing branch AddressesRegistry");
+        helper.truncateRedemption(2_000 ether, 1);
+
+        helper.addAddressesRegistry(branch[1].addressesRegistry);
+        (uint256 truncated,, IRedemptionHelper.Redeemed[] memory redeemed) =
+            helper.truncateRedemption(2_000 ether, 1);
+        assertEq(truncated, 2_000 ether);
+        assertEq(redeemed.length, 2);
+        assertEq(redeemed[1].bold, 1_000 ether);
+        assertGt(redeemed[1].coll, 0);
+    }
+
+    function test_TruncateRedemption_AllowsMissingRegistryForEmptyBranch() external {
+        (CollateralRegistry registry, RedemptionHelper helper) = helperBeforeBranchAddition();
+        skip(100 days);
+        openTrove(0, A, 0, 2 ether, 10_000 ether, 0.05 ether);
+        registry.addCollateralType(IERC20Metadata(address(branch[1].collToken)), branch[1].troveManager);
+        (uint256 truncated,, IRedemptionHelper.Redeemed[] memory redeemed) =
+            helper.truncateRedemption(1_000 ether, 1);
+        assertEq(truncated, 1_000 ether);
+        assertEq(redeemed.length, 2);
+        assertGt(redeemed[0].coll, 0);
+        assertEq(redeemed[1].bold, 0);
+        assertEq(redeemed[1].coll, 0);
+    }
+
+    function test_RedeemCollateral_AcceptsShorterMinimums(uint256 minimumCount) external {
+        minimumCount = bound(minimumCount, 0, branch.length - 1);
+        skip(100 days);
+        uint256[] memory beforeColl = new uint256[](branch.length);
+        for (uint256 i = 0; i < branch.length; ++i) {
+            openTrove(i, A, 0, 2 ether, 10_000 ether, 0.05 ether);
+        }
+        for (uint256 i = 0; i < branch.length; ++i) {
+            beforeColl[i] = branch[i].collToken.balanceOf(A);
+        }
+        uint256[] memory minimums = new uint256[](minimumCount);
+        for (uint256 i = 0; i < minimumCount; ++i) {
+            minimums[i] = 1_000 ether * 0.895 ether / branch[i].priceFeed.getPrice();
+        }
+        uint256 beforeBold = boldToken.balanceOf(A);
+        vm.startPrank(A);
+        boldToken.approve(address(redemptionHelper), 3_000 ether);
+        for (uint256 i = 0; i < minimumCount; ++i) {
+            uint256 minimum = minimums[i];
+            minimums[i] = type(uint256).max;
+            vm.expectRevert("Insufficient collateral redeemed");
+            redemptionHelper.redeemCollateral(3_000 ether, 1, 1 ether, minimums);
+            minimums[i] = minimum;
+        }
+        redemptionHelper.redeemCollateral(3_000 ether, 1, 1 ether, minimums);
+        vm.stopPrank();
+
+        assertEq(beforeBold - boldToken.balanceOf(A), 3_000 ether);
+        assertEq(boldToken.balanceOf(address(redemptionHelper)), 0);
+        for (uint256 i = 0; i < branch.length; ++i) {
+            assertApproxEqAbs(
+                branch[i].collToken.balanceOf(A) - beforeColl[i],
+                1_000 ether * 0.895 ether / branch[i].priceFeed.getPrice(),
+                1
+            );
+            assertEq(branch[i].collToken.balanceOf(address(redemptionHelper)), 0);
+        }
+    }
+
+    function test_RedeemCollateral_RejectsTooManyMinimums() external {
         vm.expectRevert("Wrong _minCollRedeemed length");
-        helper.redeemCollateral(1_000 ether, 1, 1 ether, minimums);
+        redemptionHelper.redeemCollateral(1_000 ether, 1, 1 ether, new uint256[](branch.length + 1));
     }
 
     function findAmountToBorrow(uint256 branchIdx, uint256 targetDebt, uint256 interestRate)
