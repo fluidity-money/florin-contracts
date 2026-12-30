@@ -68,8 +68,6 @@ contract DeployLiquity2Script is DeployGovernance, MetadataDeployment, Logging {
     address constant ROBINHOOD_SPY_ORACLE = 0x319724394D3A0e3669269846abE664Cd621f9f6A;
     address constant ROBINHOOD_TESTNET_SPY = 0x8823b40A23387Df76E127744FFB38b26eB012A5c;
     address constant ROBINHOOD_TESTNET_SPY_ORACLE = 0xcc794A65915A7Ec2B4753bB9d6b983C60035cd74;
-    // Testnet placeholder only: this price aggregator does not report sequencer health.
-    address constant ROBINHOOD_TESTNET_SEQUENCER_UPTIME_FEED = 0xcc794A65915A7Ec2B4753bB9d6b983C60035cd74;
 
     address SPY_ADDRESS;
     // Canonical Robinhood mainnet WETH: https://docs.robinhood.com/chain/contracts/
@@ -113,7 +111,6 @@ contract DeployLiquity2Script is DeployGovernance, MetadataDeployment, Logging {
         address priceFeed;
         address gasPool;
         address interestRouter;
-        address sequencerUptimeFeed;
     }
 
     struct TroveManagerParams {
@@ -468,11 +465,6 @@ contract DeployLiquity2Script is DeployGovernance, MetadataDeployment, Logging {
         HolidayWord[] memory _holidayWords
     ) internal returns (LiquityContracts memory contracts) {
         LiquityContractAddresses memory addresses;
-        if (block.chainid == ROBINHOOD_TESTNET_CHAIN) {
-            addresses.sequencerUptimeFeed = ROBINHOOD_TESTNET_SEQUENCER_UPTIME_FEED;
-        } else if (block.chainid == ROBINHOOD_CHAIN) {
-            addresses.sequencerUptimeFeed = vm.envOr("ROBINHOOD_SEQUENCER_UPTIME_FEED", address(0));
-        }
         contracts.collToken = _collToken;
 
         // Deploy branch contracts with the Chainlink-backed stock price feed
@@ -512,7 +504,7 @@ contract DeployLiquity2Script is DeployGovernance, MetadataDeployment, Logging {
             SALT, keccak256(getBytecode(type(SortedTroves).creationCode, address(contracts.addressesRegistry)))
         );
 
-        contracts.priceFeed = _deployPriceFeed(address(_collToken), addresses.borrowerOperations, addresses.sequencerUptimeFeed, _stockMarketHoursWord, _holidayWords, _governance);
+        contracts.priceFeed = _deployPriceFeed(address(_collToken), addresses.borrowerOperations, _stockMarketHoursWord, _holidayWords, _governance);
 
         IAddressesRegistry.AddressVars memory addressVars = IAddressesRegistry.AddressVars({
             collToken: _collToken,
@@ -566,11 +558,11 @@ contract DeployLiquity2Script is DeployGovernance, MetadataDeployment, Logging {
 
     }
 
-    function _deployPriceFeed(address _collTokenAddress, address _borroweOperationsAddress, address _sequencerUptimeFeed, uint256 _stockMarketHoursWord, HolidayWord[] memory _holidayWords, address _governance)
+    function _deployPriceFeed(address _collTokenAddress, address _borroweOperationsAddress, uint256 _stockMarketHoursWord, HolidayWord[] memory _holidayWords, address _governance)
         internal
         returns (IPriceFeed)
     {
-        return new SPYPriceFeed(_stockOracle(_collTokenAddress), _borroweOperationsAddress, _collTokenAddress, _sequencerUptimeFeed, _stockMarketHoursWord, _holidayWords, _governance);
+        return new SPYPriceFeed(_stockOracle(_collTokenAddress), _borroweOperationsAddress, _collTokenAddress, _stockMarketHoursWord, _holidayWords, _governance);
     }
 
     function _stockOracle(address _collTokenAddress) internal view returns (address) {

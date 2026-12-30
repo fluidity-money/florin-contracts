@@ -143,7 +143,6 @@ contract TestDeployer is MetadataDeployment {
     }
 
     struct ExternalAddresses {
-        address sequencerUptimeFeed;
         address ETHOracle;
         address STETHOracle;
         address RETHOracle;
@@ -447,7 +446,6 @@ contract TestDeployer is MetadataDeployment {
         DeploymentVarsMainnet memory vars;
 
         // A zero answer represents a healthy sequencer in this test fixture.
-        result.externalAddresses.sequencerUptimeFeed = address(new ChainlinkOracleMock());
         result.externalAddresses.ETHOracle = 0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419;
         result.externalAddresses.RETHOracle = 0x536218f9E9Eb48863970252233c8F271f554C2d0;
         result.externalAddresses.STETHOracle = 0xCfE54B5cD566aB89272946F602D76Ea879CAb4a8;
@@ -663,7 +661,6 @@ contract TestDeployer is MetadataDeployment {
             _externalAddresses.ETHOracle,
             _borrowerOperationsAddress,
             _stockToken,
-            _externalAddresses.sequencerUptimeFeed,
             0,
             holidayWords,
             address(0)

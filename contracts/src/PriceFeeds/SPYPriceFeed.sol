@@ -30,7 +30,7 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
     // Last timestamp of the price update.
     uint256 public lastTimestampUpdate;
 
-    constructor(address _ethUsdOracleAddress, address _borrowerOperationsAddress, address _stockToken, address _sequencerUptimeFeed, uint256 _stockMarketHoursWord, HolidayWord[] memory _holidayWords, address _governance)
+    constructor(address _ethUsdOracleAddress, address _borrowerOperationsAddress, address _stockToken, uint256 _stockMarketHoursWord, HolidayWord[] memory _holidayWords, address _governance)
         RobinhoodPriceFeedBase(_ethUsdOracleAddress, _borrowerOperationsAddress)
         Ownable(_governance)
     {
@@ -38,7 +38,7 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
 
         stockToken = StockTokenInterface(_stockToken);
 
-        _fetchPricePrimary();
+        (lastGoodPrice, lastTimestampUpdate,) =_fetchPricePrimary();
 
         stockMarketHoursWord = _stockMarketHoursWord;
         emit StockMarketWordUpdated(_stockMarketHoursWord);
@@ -53,7 +53,12 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
 
     function fetchPriceNoPauseCheck() public returns (uint256 lastValue, uint256 timestamp, bool oracleDown) {
         // If branch is live and the primary oracle setup has been working, try to use it
-        if (priceSource == PriceSource.primary) return _fetchPricePrimary();
+        if (priceSource == PriceSource.primary) {
+            (lastValue, timestamp, oracleDown) = _fetchPricePrimary();
+            lastGoodPrice = lastValue;
+            lastTimestampUpdate = timestamp;
+            return (lastValue, timestamp, oracleDown);
+        }
 
         // Otherwise if branch is shut down and already using the lastGoodPrice, continue with it
         assert(priceSource == PriceSource.lastGoodPrice);
@@ -198,12 +203,16 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
             oracleAnswer.stockPaused = true;
             return oracleAnswer;
         }
+        // We don't update when we're paused, so we're going to set it here:
+        lastGoodPrice = oracleAnswer.lastGoodPrice;
+        lastTimestampUpdate = oracleAnswer.timestamp;
     }
 
     function shutdown() external onlyOwner {
         // Shut down the price feed by governance order if something has gone
         // wrong that we couldn't foresee.
-        (uint256 spyUsdPrice,,bool oracleDown) = _fetchPricePrimary();
+        bool oracleDown;
+        (lastGoodPrice, lastTimestampUpdate, oracleDown) = _fetchPricePrimary();
         // If the oracle is functioning, then we swap to the correct price, since
         // _fetchPricePrimary will call the shutdown function inside it.
         if (!oracleDown) {
@@ -230,8 +239,8 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
 
         if (oracleDown) return (super._shutDownAndSwitchToLastGoodPrice(address(ethUsdOracle.aggregator)), 0, true);
 
-        lastGoodPrice = spyUsdPrice;
-        lastTimestampUpdate = timestamp;
+        // In Bold, here the lastGoodPrice and the spyUsdPrice is set. The caller here should set this themselves.
+
         return (spyUsdPrice, timestamp, false);
     }
 }

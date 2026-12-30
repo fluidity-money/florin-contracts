@@ -7,8 +7,8 @@ import {packUSMarketHours2026And2027} from "script/EncodeMarketHours.s.sol";
 // Exposes production DST logic: market closures on transition Sundays would
 // otherwise mask an incorrect transition hour.
 contract CalendarFeedHarness is SPYPriceFeed {
-    constructor(address oracle, address stock, address sequencer, uint256 word, HolidayWord[] memory holidays)
-        SPYPriceFeed(oracle, address(0), stock, sequencer, word, holidays, address(0))
+    constructor(address oracle, address stock, uint256 word, HolidayWord[] memory holidays)
+        SPYPriceFeed(oracle, address(0), stock, word, holidays, address(0))
     {}
 
     function isDST(uint256 ts) external view returns (bool) {
@@ -56,9 +56,9 @@ abstract contract MarketHoursCorpusTests is Test, CalendarCorpus {
         ChainlinkOracleMock sequencer = new ChainlinkOracleMock();
         stock = new OperationsStockPauseSignal();
         (uint256 word, HolidayWord[] memory holidays) = _marketHours();
-        feed = new CalendarFeedHarness(address(oracle), address(stock), address(sequencer), word, holidays);
+        feed = new CalendarFeedHarness(address(oracle), address(stock), word, holidays);
         fixedFeed = new CalendarFeedHarness(
-            address(oracle), address(stock), address(sequencer), word | (uint256(1) << 84), holidays
+            address(oracle), address(stock), word | (uint256(1) << 84), holidays
         );
     }
 
@@ -287,7 +287,7 @@ abstract contract MarketHoursOperationsCorpusTests is StockPauseOperationsSetup,
         (uint256 word, HolidayWord[] memory holidays) = _marketHours();
         ChainlinkOracleMock sequencer = new ChainlinkOracleMock();
         stockFeed = new SPYPriceFeed(
-            address(oracle), address(borrowerOperations), address(stock), address(sequencer), word, holidays, address(0)
+            address(oracle), address(borrowerOperations), address(stock), word, holidays, address(0)
         );
         vm.etch(address(priceFeed), address(new OperationsFeedBridge(stockFeed)).code);
     }

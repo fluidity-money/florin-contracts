@@ -67,7 +67,6 @@ abstract contract StockPauseOperationsSetup is DevTestSetup {
         oracle.setDecimals(8);
         oracle.setPrice(2000e8);
         oracle.setUpdatedAt(block.timestamp);
-        ChainlinkOracleMock sequencer = new ChainlinkOracleMock(); // status 0: up
         stock = new OperationsStockPauseSignal();
         uint256 hoursWord;
         for (uint256 day = 1; day <= 5; day++) {
@@ -76,7 +75,7 @@ abstract contract StockPauseOperationsSetup is DevTestSetup {
         HolidayWord[] memory holidays = new HolidayWord[](1);
         holidays[0] = HolidayWord(0, 0); // nonempty constructor input, no holiday
         stockFeed = new SPYPriceFeed(
-            address(oracle), address(borrowerOperations), address(stock), address(sequencer), hoursWord, holidays, address(0)
+            address(oracle), address(borrowerOperations), address(stock), hoursWord, holidays, address(0)
         );
         vm.etch(address(priceFeed), address(new OperationsFeedBridge(stockFeed)).code);
         assertFalse(stockFeed.isStockPaused());
