@@ -37,7 +37,6 @@ abstract contract RobinhoodPriceFeedBase is IMainnetPriceFeed {
     IBorrowerOperations borrowerOperations;
 
     constructor(address _ethUsdOracleAddress, address _borrowOperationsAddress) {
-        // Store ETH-USD oracle
         ethUsdOracle.aggregator = AggregatorV3Interface(_ethUsdOracleAddress);
         ethUsdOracle.decimals = ethUsdOracle.aggregator.decimals();
 
@@ -51,7 +50,6 @@ abstract contract RobinhoodPriceFeedBase is IMainnetPriceFeed {
 
         uint256 scaledPrice;
         bool oracleIsDown;
-        // Check if the sequencer is operating before consulting the oracle
         // Check oracle is serving an up-to-date and sensible price. If not, shut down this collateral branch.
         if (!_isValidChainlinkPrice(chainlinkResponse)) {
             oracleIsDown = true;

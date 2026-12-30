@@ -23,10 +23,10 @@ contract BoldToken is Ownable, IBoldToken, ERC20Permit {
     // --- Addresses ---
 
     address public collateralRegistryAddress;
-    mapping(address => bool) troveManagerAddresses;
-    mapping(address => bool) stabilityPoolAddresses;
-    mapping(address => bool) borrowerOperationsAddresses;
-    mapping(address => bool) activePoolAddresses;
+    mapping(address => bool) public troveManagerAddresses;
+    mapping(address => bool) public stabilityPoolAddresses;
+    mapping(address => bool) public borrowerOperationsAddresses;
+    mapping(address => bool) public activePoolAddresses;
 
     // --- Events ---
     event CollateralRegistryAddressChanged(address _newCollateralRegistryAddress);

@@ -786,11 +786,6 @@ contract TroveManager is LiquityBase, ITroveManager, ITroveEvents {
         }
         vars.lastBatchUpdatedInterest = address(0);
 
-        // Get the price to use for the redemption collateral calculations
-        OracleAnswer memory oracleAnswer = priceFeed.fetchRedemptionPrice();
-
-        _requireStockNotPausedOracle(oracleAnswer);
-
         // Loop through the Troves starting from the one with lowest interest rate until _amount of Bold is exchanged for collateral
         if (_maxIterations == 0) _maxIterations = type(uint256).max;
         while (singleRedemption.troveId != 0 && vars.remainingBold > 0 && _maxIterations > 0) {
@@ -822,7 +817,7 @@ contract TroveManager is LiquityBase, ITroveManager, ITroveEvents {
             }
 
             _redeemCollateralFromTrove(
-                defaultPool, singleRedemption, vars.remainingBold, oracleAnswer.lastGoodPrice, _redemptionRate
+                defaultPool, singleRedemption, vars.remainingBold, _price, _redemptionRate
             );
 
             totalsTroveChange.collDecrease += singleRedemption.collLot;
@@ -849,7 +844,7 @@ contract TroveManager is LiquityBase, ITroveManager, ITroveEvents {
             totalsTroveChange.collDecrease,
             vars.totalCollFee,
             _price,
-            oracleAnswer.lastGoodPrice
+            _price
         );
 
         activePoolCached.mintAggInterestAndAccountForTroveChange(totalsTroveChange, address(0));

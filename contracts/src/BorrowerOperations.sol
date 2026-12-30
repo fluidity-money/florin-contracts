@@ -486,8 +486,7 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
             _troveId,
             troveChange,
             _maxUpfrontFee,
-            // Users can adjust their trove if they're not adding and they're not
-            // taking from the collateral:
+            // Users can adjust their trove if they're not taking from their collateral:
             troveChange.collDecrease == 0 && troveChange.debtIncrease == 0
         );
     }
@@ -573,6 +572,10 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
                 _maxUpfrontFee,
                 false // _isTroveInBatch
             );
+        } else {
+            // When the upfront fee is applied, the pause status is checked. We do it here
+            // explicitly if that's not the case:
+            _requireOraclesLive(false);
         }
 
         // Recalculate newWeightedRecordedDebt, now taking into account the upfront fee
@@ -1643,7 +1646,6 @@ contract BorrowerOperations is LiquityBase, AddRemoveManagers, IBorrowerOperatio
     function _requireOraclesLive(bool _allowStockPaused) internal returns (uint256) {
         OracleAnswer memory oracleAnswer = priceFeed.fetchPrice();
 
-        // This revert will happen if there's a sequencer outage:
         if (oracleAnswer.oracleDown) {
             revert NewOracleFailureDetected();
         }
