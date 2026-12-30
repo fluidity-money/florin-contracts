@@ -124,6 +124,7 @@ contract StabilityPool is LiquityBase, IStabilityPool, IStabilityPoolEvents {
     IERC20 public immutable collToken;
     ITroveManager public immutable troveManager;
     IBoldToken public immutable boldToken;
+    IBorrowerOperations public immutable borrowerOperations;
 
     uint256 internal collBalance; // deposited coll tracker
 
@@ -195,6 +196,7 @@ contract StabilityPool is LiquityBase, IStabilityPool, IStabilityPoolEvents {
         troveManager = _addressesRegistry.troveManager();
         boldToken = _addressesRegistry.boldToken();
         // LiquityBase already sets the priceFeed.
+        borrowerOperations = troveManager.borrowerOperations();
 
         emit TroveManagerAddressChanged(address(troveManager));
         emit BoldTokenAddressChanged(address(boldToken));
@@ -612,8 +614,11 @@ contract StabilityPool is LiquityBase, IStabilityPool, IStabilityPoolEvents {
     }
 
     function _requireStockMarketUnpaused() internal {
+        // When the branch has been shut down, we're allowed to use the stability
+        // pool when a pause is happening. But normally, using the stability pool when
+        // paused is not allowed.
         OracleAnswer memory answer = priceFeed.fetchPrice();
-        if (answer.stockPaused) {
+        if (answer.stockPaused && !borrowerOperations.hasBeenShutDown()) {
             revert StockMarketPaused();
         }
     }
