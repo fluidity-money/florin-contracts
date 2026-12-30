@@ -26,28 +26,14 @@ contract PriceFeedTestnet is IPriceFeedTestnet {
         return _price;
     }
 
-    function fetchPriceNoPauseCheck() public returns (uint256, uint256, bool) {
-        // Fire an event just like the mainnet version would.
-        // This lets the subgraph rely on events to get the latest price even when developing locally.
-        emit LastGoodPriceUpdated(_price);
-        return (_price, 0, false);
-    }
-
     function fetchPrice() public override returns (OracleAnswer memory o) {
-        (o.lastGoodPrice,, o.oracleDown) = fetchPriceNoPauseCheck();
-        return o;
-    }
-
-    function fetchRedemptionPriceNoPauseCheck() public override returns (uint256, uint256, bool) {
-        // Fire an event just like the mainnet version would.
-        // This lets the subgraph rely on events to get the latest price even when developing locally.
+        (o.lastGoodPrice,, o.oracleDown) = (_price, 0, false);
         emit LastGoodPriceUpdated(_price);
-        return (_price, 0, false);
+        return o;
     }
 
     function fetchRedemptionPrice() external override returns (OracleAnswer memory o) {
-        (o.lastGoodPrice,, o.oracleDown) = fetchRedemptionPriceNoPauseCheck();
-        return o;
+        return fetchPrice();
     }
 
     // Manual external price setter.

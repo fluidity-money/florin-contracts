@@ -167,12 +167,12 @@ contract OraclesMainnet is TestAccounts {
     // --- fetchPrice ---
 
     function testFetchPriceReturnsCorrectPriceWETH() public {
-        (uint256 fetchedEthUsdPrice,,) = wethPriceFeed.fetchPriceNoPauseCheck();
-        assertGt(fetchedEthUsdPrice, 0);
+        OracleAnswer memory answer = wethPriceFeed.fetchPrice();
+        assertGt(answer.lastGoodPrice, 0);
 
         uint256 latestAnswerEthUsd = _getLatestAnswerFromOracle(ethOracle);
 
-        assertEq(fetchedEthUsdPrice, latestAnswerEthUsd);
+        assertEq(answer.lastGoodPrice, latestAnswerEthUsd);
     }
 
     // // --- Basic actions ---
@@ -263,11 +263,11 @@ contract OraclesMainnet is TestAccounts {
 
     function testSPYPriceFeedShutsDownWhenSPYUSDOracleFails() public {
         // Fetch price
-        (uint256 price,, bool ethUsdFailed) = wethPriceFeed.fetchPriceNoPauseCheck();
-        assertGt(price, 0);
+        OracleAnswer memory answer = wethPriceFeed.fetchPrice();
+        assertGt(answer.lastGoodPrice, 0);
 
         // Check oracle call didn't fail
-        assertFalse(ethUsdFailed);
+        assertFalse(answer.oracleDown);
 
         // Check branch is live, not shut down
         assertEq(contractsArray[0].troveManager.shutdownTime(), 0);
@@ -278,10 +278,10 @@ contract OraclesMainnet is TestAccounts {
         assertEq(mockPrice, 0);
 
         // Fetch price again
-        (,, ethUsdFailed) = wethPriceFeed.fetchPriceNoPauseCheck();
+        answer = wethPriceFeed.fetchPrice();
 
         // Check oracle call failed this time
-        assertTrue(ethUsdFailed);
+        assertTrue(answer.oracleDown);
 
         // Confirm the branch is now shutdown
         assertEq(contractsArray[0].troveManager.shutdownTime(), block.timestamp);
@@ -289,7 +289,7 @@ contract OraclesMainnet is TestAccounts {
 
     function testSPYPriceFeedReturnsLastGoodPriceWhenSPYUSDOracleFails() public {
         // Fetch price
-        wethPriceFeed.fetchPriceNoPauseCheck();
+        wethPriceFeed.fetchPrice();
         uint256 lastGoodPrice1 = wethPriceFeed.lastGoodPrice();
         assertGt(lastGoodPrice1, 0, "lastGoodPrice 0");
 
@@ -302,13 +302,13 @@ contract OraclesMainnet is TestAccounts {
         assertNotEq(lastGoodPrice1, uint256(mockPrice));
 
         // Fetch price again
-        (uint256 price,, bool ethUsdFailed) = wethPriceFeed.fetchPriceNoPauseCheck();
+        OracleAnswer memory answer = wethPriceFeed.fetchPrice();
 
         // Check oracle call failed this time
-        assertTrue(ethUsdFailed);
+        assertTrue(answer.oracleDown);
 
         // Confirm the PriceFeed's returned price equals the lastGoodPrice
-        assertEq(price, lastGoodPrice1, "current price != lastGoodPrice");
+        assertEq(answer.lastGoodPrice, lastGoodPrice1, "current price != lastGoodPrice");
 
         // Confirm the stored lastGoodPrice has not changed
         assertEq(wethPriceFeed.lastGoodPrice(), lastGoodPrice1, "lastGoodPrice not same");
@@ -318,7 +318,7 @@ contract OraclesMainnet is TestAccounts {
 
     function testNormalWETHRedemptionDoesNotHitShutdownBranch() public {
         // Fetch price
-        wethPriceFeed.fetchPriceNoPauseCheck();
+        wethPriceFeed.fetchPrice();
         uint256 lastGoodPrice1 = wethPriceFeed.lastGoodPrice();
         assertGt(lastGoodPrice1, 0, "lastGoodPrice 0");
 
@@ -339,8 +339,8 @@ contract OraclesMainnet is TestAccounts {
         assertEq(mockPrice, 0);
 
         // Fetch price again
-        (,, bool oracleFailedWhileBranchLive) = wethPriceFeed.fetchPriceNoPauseCheck();
-        assertTrue(oracleFailedWhileBranchLive);
+        OracleAnswer memory answer = wethPriceFeed.fetchPrice();
+        assertTrue(answer.oracleDown);
         // Confirm branch shutdown
         assertEq(contractsArray[0].troveManager.shutdownTime(), block.timestamp);
 
@@ -362,7 +362,7 @@ contract OraclesMainnet is TestAccounts {
 
     function testRedemptionOfWETHUsesETHUSDMarketforPrimaryPrice() public {
         // Fetch price
-        wethPriceFeed.fetchPriceNoPauseCheck();
+        wethPriceFeed.fetchPrice();
         uint256 lastGoodPrice1 = wethPriceFeed.lastGoodPrice();
         assertGt(lastGoodPrice1, 0, "lastGoodPrice 0");
 
@@ -413,7 +413,7 @@ contract OraclesMainnet is TestAccounts {
 
     function testRevertLowGasETHOracle() public {
         // Confirm call to the real external contracts succeeds with sufficient gas i.e. 500k
-        (bool success,) = address(wethPriceFeed).call{gas: 500000}(abi.encodeWithSignature("fetchPriceNoPauseCheck()"));
+        (bool success,) = address(wethPriceFeed).call{gas: 500000}(abi.encodeWithSignature("fetchPrice()"));
         assertTrue(success);
 
         // Etch gas guzzler to the oracle
@@ -421,7 +421,7 @@ contract OraclesMainnet is TestAccounts {
 
         // After etching the gas guzzler to the oracle, confirm the same call with 500k gas now reverts due to OOG
         vm.expectRevert(RobinhoodPriceFeedBase.InsufficientGasForExternalCall.selector);
-        (bool revertAsExpected,) = address(wethPriceFeed).call{gas: 500000}(abi.encodeWithSignature("fetchPriceNoPauseCheck()"));
+        (bool revertAsExpected,) = address(wethPriceFeed).call{gas: 500000}(abi.encodeWithSignature("fetchPrice()"));
         assertTrue(revertAsExpected);
     }
 

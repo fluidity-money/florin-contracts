@@ -12,6 +12,7 @@ import {ICollateralRegistry} from "./Interfaces/ICollateralRegistry.sol";
 import {IRedemptionHelper} from "./Interfaces/IRedemptionHelper.sol";
 import {ISortedTroves} from "./Interfaces/ISortedTroves.sol";
 import {ITroveManager} from "./Interfaces/ITroveManager.sol";
+import {OracleAnswer} from "./Interfaces/IPriceFeed.sol";
 import {LatestTroveData} from "./Types/LatestTroveData.sol";
 import {Ownable} from "src/Dependencies/Ownable.sol";
 
@@ -156,9 +157,9 @@ contract RedemptionHelper is IRedemptionHelper, Ownable {
         for (uint256 i = 0; i < numBranches_; ++i) {
             if (branch[i].redeemable && branch[i].proportion > 0) {
                 require(i < addresses.length, "Missing branch AddressesRegistry");
-                (uint256 redemptionPrice,,) = addresses[i].priceFeed().fetchRedemptionPriceNoPauseCheck();
+                OracleAnswer memory answer = addresses[i].priceFeed().fetchRedemptionPrice();
                 redeemed[i].bold = truncatedBold * branch[i].proportion / totalProportions;
-                redeemed[i].coll = redeemed[i].bold * (DECIMAL_PRECISION - feePct) / redemptionPrice;
+                redeemed[i].coll = redeemed[i].bold * (DECIMAL_PRECISION - feePct) / answer.lastGoodPrice;
             }
         }
     }

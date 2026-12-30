@@ -78,7 +78,7 @@ abstract contract MarketHoursCorpusTests is Test, CalendarCorpus {
         oracle.setUpdatedAt(block.timestamp);
         stock.setPaused(tokenPaused);
         assertEq(feed.isStockMarketNonMarketHours(ts), !open, "calendar");
-        feed.fetchPriceNoPauseCheck(); // Refresh the feed's cached observation timestamp.
+        feed.fetchPrice(); // Refresh the feed's cached observation timestamp.
         assertEq(feed.isStockPaused(), !open || tokenPaused, "combined pause");
         OracleAnswer memory answer = feed.fetchPrice();
         assertEq(answer.stockPaused, !open || tokenPaused, "fetchPrice pause");
@@ -299,7 +299,7 @@ abstract contract MarketHoursOperationsCorpusTests is StockPauseOperationsSetup,
         oracle.setUpdatedAt(block.timestamp);
         stock.setPaused(tokenPaused);
         bool paused = !open || tokenPaused;
-        stockFeed.fetchPriceNoPauseCheck();
+        stockFeed.fetchPrice();
         assertEq(stockFeed.isStockPaused(), paused);
         vm.startPrank(C);
         if (paused) vm.expectRevert(BorrowerOperations.StockPaused.selector);

@@ -96,7 +96,7 @@ contract LiquidationsLSTTest is DevTestSetup {
 
         // Price drops
         priceFeed.setPrice(1200e18 - 1);
-        (uint256 price,,) = priceFeed.fetchPriceNoPauseCheck();
+        uint256 price = priceFeed.fetchPrice().lastGoodPrice;
 
         InitialValues memory initialValues;
         initialValues.BDebt = troveManager.getTroveEntireDebt(BTroveId);

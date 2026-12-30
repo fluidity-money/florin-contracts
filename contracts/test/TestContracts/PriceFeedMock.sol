@@ -17,17 +17,14 @@ contract PriceFeedMock is IPriceFeedMock {
         return PRICE;
     }
 
-    function fetchPriceNoPauseCheck() public view returns (uint256, uint256, bool) {
-        return (PRICE, 0, false);
-    }
-
     function fetchPrice() public view returns (OracleAnswer memory o) {
-        (o.lastGoodPrice,, o.oracleDown) = fetchPriceNoPauseCheck();
+        o.lastGoodPrice = PRICE;
         return o;
     }
 
     function fetchRedemptionPriceNoPauseCheck() public view returns (uint256, uint256, bool) {
-        return fetchPriceNoPauseCheck();
+        OracleAnswer memory o = fetchPrice();
+        return (o.lastGoodPrice, 0, o.oracleDown);
     }
 
     function fetchRedemptionPrice() external view returns (OracleAnswer memory o) {

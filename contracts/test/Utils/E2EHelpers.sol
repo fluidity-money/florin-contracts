@@ -7,7 +7,7 @@ import {IERC20Metadata as IERC20} from "openzeppelin-contracts/contracts/token/E
 import {Math} from "openzeppelin-contracts/contracts/utils/math/Math.sol";
 
 import {Governance} from "V2-gov/src/Governance.sol";
-import {IPriceFeed} from "src/Interfaces/IPriceFeed.sol";
+import {IPriceFeed, OracleAnswer} from "src/Interfaces/IPriceFeed.sol";
 import {IBorrowerOperationsV1} from "../Interfaces/LiquityV1/IBorrowerOperationsV1.sol";
 import {IPriceFeedV1} from "../Interfaces/LiquityV1/IPriceFeedV1.sol";
 import {ISortedTrovesV1} from "../Interfaces/LiquityV1/ISortedTrovesV1.sol";
@@ -39,8 +39,8 @@ contract SideEffectFreeGetPriceHelper {
     }
 
     function throwPrice(IPriceFeed priceFeed) external {
-        (uint256 price,,) = priceFeed.fetchPriceNoPauseCheck();
-        _revert(abi.encode(price));
+        OracleAnswer memory answer = priceFeed.fetchPrice();
+        _revert(abi.encode(answer.lastGoodPrice));
     }
 
     function throwPriceV1(IPriceFeedV1 priceFeed) external {

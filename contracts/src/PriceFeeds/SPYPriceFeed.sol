@@ -51,14 +51,9 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
         assert(priceSource == PriceSource.primary);
     }
 
-    function fetchPriceNoPauseCheck() public returns (uint256 lastValue, uint256 timestamp, bool oracleDown) {
+    function fetchPriceNoPauseCheck() internal returns (uint256 lastValue, uint256 timestamp, bool oracleDown) {
         // If branch is live and the primary oracle setup has been working, try to use it
-        if (priceSource == PriceSource.primary) {
-            (lastValue, timestamp, oracleDown) = _fetchPricePrimary();
-            lastGoodPrice = lastValue;
-            lastTimestampUpdate = timestamp;
-            return (lastValue, timestamp, oracleDown);
-        }
+        if (priceSource == PriceSource.primary) return _fetchPricePrimary();
 
         // Otherwise if branch is shut down and already using the lastGoodPrice, continue with it
         assert(priceSource == PriceSource.lastGoodPrice);
@@ -218,10 +213,6 @@ contract SPYPriceFeed is RobinhoodPriceFeedBase, Ownable {
         if (!oracleDown) {
             super._shutDownAndSwitchToLastGoodPrice(address(ethUsdOracle.aggregator));
         }
-    }
-
-    function fetchRedemptionPriceNoPauseCheck() public returns (uint256 lastGoodPrice, uint256 timestamp, bool oracleDown) {
-        return fetchPriceNoPauseCheck();
     }
 
     function fetchRedemptionPrice() public returns (OracleAnswer memory) {

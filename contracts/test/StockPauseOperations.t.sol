@@ -30,14 +30,6 @@ contract OperationsFeedBridge {
         return feed.fetchRedemptionPrice();
     }
 
-    function fetchPriceNoPauseCheck() external returns (uint256, uint256, bool) {
-        return feed.fetchPriceNoPauseCheck();
-    }
-
-    function fetchRedemptionPriceNoPauseCheck() external returns (uint256, uint256, bool) {
-        return feed.fetchRedemptionPriceNoPauseCheck();
-    }
-
     function isStockPaused() external view returns (bool) {
         return feed.isStockPaused();
     }
